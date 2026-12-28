@@ -1,5 +1,6 @@
+import { flagImage } from '../src/flags';
 import { MESSAGE } from '../src/messages';
-import type { RefreshResult } from '../src/messages';
+import type { FlagImages, RefreshResult } from '../src/messages';
 import { hasCryptoAccess, watchCryptoRevoked } from '../src/permissions';
 import { fetchCryptoRates, fetchRates } from '../src/rates';
 import { loadSettings, parseSettings, updateSettings, wantsCrypto } from '../src/settings';
@@ -175,6 +176,16 @@ export default defineBackground(() => {
       // Only ever sent by a caller that already knows a crypto rate is needed.
       refreshCryptoRates(true).then(sendResponse);
       return true;
+    }
+
+    if (type === MESSAGE.FLAGS) {
+      const { countries } = message as { countries?: unknown };
+      const images: FlagImages = {};
+      if (Array.isArray(countries)) {
+        for (const country of countries) if (typeof country === 'string') images[country] = flagImage(country);
+      }
+      sendResponse(images);
+      return false;
     }
 
     return false;

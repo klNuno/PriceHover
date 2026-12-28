@@ -191,15 +191,11 @@ const MESSAGES: Record<string, Entry> = {
   },
 
   // ── Tooltip ──────────────────────────────────────────────────────────────
-  tooltipNoCurrencies: {
-    en: 'No currencies chosen', fr: 'Aucune devise choisie', es: 'Ninguna moneda elegida',
-    de: 'Keine Währungen gewählt', pt_BR: 'Nenhuma moeda escolhida',
-    it: 'Nessuna valuta scelta', ja: '通貨が選択されていません', zh_CN: '未选择货币',
-  },
-  tooltipChooseCurrencies: {
-    en: 'Open settings', fr: 'Ouvrir les réglages', es: 'Abrir ajustes',
-    de: 'Einstellungen öffnen', pt_BR: 'Abrir configurações',
-    it: 'Apri impostazioni', ja: '設定を開く', zh_CN: '打开设置',
+  tooltipFee: {
+    en: '$1 includes your $2 bank fee', fr: '$1 : frais bancaires de $2 inclus',
+    es: '$1 incluye tu comisión bancaria del $2', de: '$1 enthält Ihre Bankgebühr von $2',
+    pt_BR: '$1 inclui sua tarifa bancária de $2', it: '$1 include la tua commissione bancaria del $2',
+    ja: '$1 には銀行手数料 $2 を含みます', zh_CN: '$1 已含 $2 银行手续费',
   },
   tooltipInferred: {
     en: 'Currency read from the site, not from the price',
@@ -315,6 +311,26 @@ const MESSAGES: Record<string, Entry> = {
     de: 'Ganze Zahlen', pt_BR: 'Números inteiros', it: 'Numeri interi',
     ja: '整数', zh_CN: '整数',
   },
+  bankFee: {
+    en: 'Bank fee', fr: 'Frais bancaires', es: 'Comisión bancaria', de: 'Bankgebühr',
+    pt_BR: 'Tarifa bancária', it: 'Commissione bancaria', ja: '銀行手数料', zh_CN: '银行手续费',
+  },
+  feeCounted: {
+    en: 'Your $1 bank fee is counted', fr: 'Vos frais bancaires de $1 sont comptés',
+    es: 'Incluye tu comisión bancaria del $1', de: 'Ihre Bankgebühr von $1 ist eingerechnet',
+    pt_BR: 'Sua tarifa bancária de $1 está incluída', it: 'La tua commissione bancaria del $1 è inclusa',
+    ja: '銀行手数料 $1 を計算に含めています', zh_CN: '已计入你的 $1 银行手续费',
+  },
+  bankFeeHelp: {
+    en: 'What your card adds to a payment in another currency, from 0 to 10%. Counted in every amount converted to or from your own currency.',
+    fr: 'Ce que votre carte ajoute à un paiement dans une autre devise, de 0 à 10 %. Compté dans tout montant converti depuis ou vers votre devise.',
+    es: 'Lo que tu tarjeta añade a un pago en otra moneda, de 0 a 10 %. Se incluye en todo importe convertido desde o hacia tu moneda.',
+    de: 'Was Ihre Karte auf eine Zahlung in anderer Währung aufschlägt, 0 bis 10 %. In jedem Betrag eingerechnet, der in Ihre oder aus Ihrer Währung umgerechnet wird.',
+    pt_BR: 'O que seu cartão acrescenta a um pagamento em outra moeda, de 0 a 10%. Incluído em todo valor convertido de ou para a sua moeda.',
+    it: 'Quanto la tua carta aggiunge a un pagamento in un’altra valuta, da 0 a 10%. Incluso in ogni importo convertito da o verso la tua valuta.',
+    ja: '外貨での支払いにカードが上乗せする割合（0～10%）。自国通貨への、または自国通貨からの換算額に含まれます。',
+    zh_CN: '银行卡对外币付款加收的比例，0 到 10%。已计入与你的货币相互换算的所有金额。',
+  },
   inlineMode: {
     en: 'Rewrite prices in the page', fr: 'Réécrire les prix dans la page',
     es: 'Reescribir los precios en la página', de: 'Preise auf der Seite ersetzen',
@@ -358,14 +374,14 @@ const MESSAGES: Record<string, Entry> = {
     ja: '自国通貨のみ', zh_CN: '只显示我的',
   },
   pageContext: {
-    en: 'Read $, kr and ¥ from the site',
-    fr: 'Lire $, kr et ¥ d’après le site',
-    es: 'Leer $, kr y ¥ según el sitio',
-    de: '$, kr und ¥ anhand der Website lesen',
-    pt_BR: 'Ler $, kr e ¥ conforme o site',
-    it: 'Leggere $, kr e ¥ in base al sito',
-    ja: 'サイトに応じて $・kr・¥ を解釈する',
-    zh_CN: '根据网站解读 $、kr 和 ¥',
+    en: 'Read $, kr, ¥ and Rs from the site',
+    fr: 'Lire $, kr, ¥ et Rs d’après le site',
+    es: 'Leer $, kr, ¥ y Rs según el sitio',
+    de: '$, kr, ¥ und Rs anhand der Website lesen',
+    pt_BR: 'Ler $, kr, ¥ e Rs conforme o site',
+    it: 'Leggere $, kr, ¥ e Rs in base al sito',
+    ja: 'サイトに応じて $・kr・¥・Rs を解釈する',
+    zh_CN: '根据网站解读 $、kr、¥ 和 Rs',
   },
   pageContextHelp: {
     en: 'On .ca, $ is Canadian. A table row or a page that names its currency (CNY, CAD) is believed, and the page is remembered for the site. Off, only your locks apply.',
@@ -448,9 +464,13 @@ const MESSAGES: Record<string, Entry> = {
     ja: '通貨を固定', zh_CN: '锁定货币',
   },
   siteLockCurrency: {
-    en: 'Currency for $, kr or ¥', fr: 'Devise pour $, kr ou ¥', es: 'Moneda para $, kr o ¥',
-    de: 'Währung für $, kr oder ¥', pt_BR: 'Moeda para $, kr ou ¥', it: 'Valuta per $, kr o ¥',
-    ja: '$・kr・¥ の通貨', zh_CN: '$、kr 或 ¥ 的货币',
+    en: 'Currency for $, kr, ¥ or Rs', fr: 'Devise pour $, kr, ¥ ou Rs', es: 'Moneda para $, kr, ¥ o Rs',
+    de: 'Währung für $, kr, ¥ oder Rs', pt_BR: 'Moeda para $, kr, ¥ ou Rs', it: 'Valuta per $, kr, ¥ o Rs',
+    ja: '$・kr・¥・Rs の通貨', zh_CN: '$、kr、¥ 或 Rs 的货币',
+  },
+  siteLockAuto: {
+    en: 'Automatic', fr: 'Automatique', es: 'Automática', de: 'Automatisch',
+    pt_BR: 'Automática', it: 'Automatica', ja: '自動', zh_CN: '自动',
   },
   lockedSites: {
     en: 'Locked currencies', fr: 'Devises verrouillées', es: 'Monedas fijadas',
@@ -543,14 +563,19 @@ const MESSAGES: Record<string, Entry> = {
     it: 'PriceHover è pronto', ja: 'PriceHover の準備ができました', zh_CN: 'PriceHover 已就绪',
   },
   welcomeBody: {
-    en: 'Pick your currency, then hover a price.',
-    fr: 'Choisissez votre devise, puis survolez un prix.',
-    es: 'Elige tu moneda y pasa el cursor sobre un precio.',
-    de: 'Währung wählen, dann über einen Preis fahren.',
-    pt_BR: 'Escolha sua moeda e passe o cursor sobre um preço.',
-    it: 'Scegli la valuta, poi passa il cursore su un prezzo.',
-    ja: '通貨を選び、価格にカーソルを合わせてください。',
-    zh_CN: '选择货币，然后悬停在价格上。',
+    en: 'Pick your currency, then try it on the price below. Tabs that were already open need a reload before PriceHover works in them.',
+    fr: 'Choisissez votre devise, puis essayez sur le prix ci-dessous. Les onglets déjà ouverts doivent être rechargés pour que PriceHover y fonctionne.',
+    es: 'Elige tu moneda y pruébala en el precio de abajo. Las pestañas que ya estaban abiertas deben recargarse para que PriceHover funcione en ellas.',
+    de: 'Wählen Sie Ihre Währung und testen Sie sie am Preis unten. Bereits offene Tabs müssen neu geladen werden, damit PriceHover dort funktioniert.',
+    pt_BR: 'Escolha sua moeda e teste no preço abaixo. As abas que já estavam abertas precisam ser recarregadas para o PriceHover funcionar nelas.',
+    it: 'Scegli la valuta e provala sul prezzo qui sotto. Le schede già aperte vanno ricaricate perché PriceHover vi funzioni.',
+    ja: '通貨を選び、下の価格で試してください。すでに開いていたタブは、再読み込みすると PriceHover が使えるようになります。',
+    zh_CN: '选择货币，然后在下方价格上试试。已打开的标签页需要重新加载，PriceHover 才能在其中生效。',
+  },
+  welcomeTry: {
+    en: 'Hover this price', fr: 'Survolez ce prix', es: 'Pasa el cursor por este precio',
+    de: 'Fahren Sie über diesen Preis', pt_BR: 'Passe o cursor neste preço',
+    it: 'Passa il cursore su questo prezzo', ja: 'この価格にカーソルを合わせる', zh_CN: '将鼠标悬停在此价格上',
   },
   welcomeDismiss: {
     en: 'Got it', fr: 'Compris', es: 'Entendido', de: 'Verstanden',

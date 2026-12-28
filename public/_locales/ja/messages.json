@@ -80,11 +80,8 @@
   "timeDays": {
     "message": "$1 日前"
   },
-  "tooltipNoCurrencies": {
-    "message": "通貨が選択されていません"
-  },
-  "tooltipChooseCurrencies": {
-    "message": "設定を開く"
+  "tooltipFee": {
+    "message": "$1 には銀行手数料 $2 を含みます"
   },
   "tooltipInferred": {
     "message": "価格ではなくサイトから通貨を推定しました"
@@ -149,6 +146,15 @@
   "roundingInteger": {
     "message": "整数"
   },
+  "bankFee": {
+    "message": "銀行手数料"
+  },
+  "feeCounted": {
+    "message": "銀行手数料 $1 を計算に含めています"
+  },
+  "bankFeeHelp": {
+    "message": "外貨での支払いにカードが上乗せする割合（0～10%）。自国通貨への、または自国通貨からの換算額に含まれます。"
+  },
   "inlineMode": {
     "message": "ページ内の価格を書き換える"
   },
@@ -168,7 +174,7 @@
     "message": "自国通貨のみ"
   },
   "pageContext": {
-    "message": "サイトに応じて $$・kr・¥ を解釈する"
+    "message": "サイトに応じて $$・kr・¥・Rs を解釈する"
   },
   "pageContextHelp": {
     "message": ".ca では $$ をカナダドルと解釈。通貨名（CNY、CAD）を示す表の行やページに従い、ページの情報はサイトごとに記憶します。オフなら固定したサイトだけが対象です。"
@@ -213,7 +219,10 @@
     "message": "通貨を固定"
   },
   "siteLockCurrency": {
-    "message": "$$・kr・¥ の通貨"
+    "message": "$$・kr・¥・Rs の通貨"
+  },
+  "siteLockAuto": {
+    "message": "自動"
   },
   "lockedSites": {
     "message": "固定した通貨"
@@ -258,7 +267,10 @@
     "message": "PriceHover の準備ができました"
   },
   "welcomeBody": {
-    "message": "通貨を選び、価格にカーソルを合わせてください。"
+    "message": "通貨を選び、下の価格で試してください。すでに開いていたタブは、再読み込みすると PriceHover が使えるようになります。"
+  },
+  "welcomeTry": {
+    "message": "この価格にカーソルを合わせる"
   },
   "welcomeDismiss": {
     "message": "わかりました"

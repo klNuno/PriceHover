@@ -80,11 +80,8 @@
   "timeDays": {
     "message": "$1 天前"
   },
-  "tooltipNoCurrencies": {
-    "message": "未选择货币"
-  },
-  "tooltipChooseCurrencies": {
-    "message": "打开设置"
+  "tooltipFee": {
+    "message": "$1 已含 $2 银行手续费"
   },
   "tooltipInferred": {
     "message": "货币根据网站推断，而非价格本身"
@@ -149,6 +146,15 @@
   "roundingInteger": {
     "message": "整数"
   },
+  "bankFee": {
+    "message": "银行手续费"
+  },
+  "feeCounted": {
+    "message": "已计入你的 $1 银行手续费"
+  },
+  "bankFeeHelp": {
+    "message": "银行卡对外币付款加收的比例，0 到 10%。已计入与你的货币相互换算的所有金额。"
+  },
   "inlineMode": {
     "message": "直接改写页面中的价格"
   },
@@ -168,7 +174,7 @@
     "message": "只显示我的"
   },
   "pageContext": {
-    "message": "根据网站解读 $$、kr 和 ¥"
+    "message": "根据网站解读 $$、kr、¥ 和 Rs"
   },
   "pageContextHelp": {
     "message": "在 .ca 上 $$ 表示加元。表格行或页面写明货币（CNY、CAD）时以其为准，并按网站记住。关闭后只有你锁定的网站生效。"
@@ -213,7 +219,10 @@
     "message": "锁定货币"
   },
   "siteLockCurrency": {
-    "message": "$$、kr 或 ¥ 的货币"
+    "message": "$$、kr、¥ 或 Rs 的货币"
+  },
+  "siteLockAuto": {
+    "message": "自动"
   },
   "lockedSites": {
     "message": "已锁定的货币"
@@ -258,7 +267,10 @@
     "message": "PriceHover 已就绪"
   },
   "welcomeBody": {
-    "message": "选择货币，然后悬停在价格上。"
+    "message": "选择货币，然后在下方价格上试试。已打开的标签页需要重新加载，PriceHover 才能在其中生效。"
+  },
+  "welcomeTry": {
+    "message": "将鼠标悬停在此价格上"
   },
   "welcomeDismiss": {
     "message": "知道了"

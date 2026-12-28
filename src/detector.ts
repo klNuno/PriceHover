@@ -1,109 +1,19 @@
 import type { DetectedPrice } from './types';
 import { isCryptoCode } from './crypto';
 import { CURRENCY_BY_CODE } from './currencies';
-import { FAMILY_CODES, familyOfToken } from './families';
+import { FAMILY_CODES, familyOfCode, familyOfToken } from './families';
 import type { Family } from './families';
+import { lazy } from './lazy';
 import type { TokenResolver } from './locale';
+import { collectSegments, markedText, RAISED, unmark } from './text';
+import {
+  CJK_SCALES, CJK_SYMBOLS, CRYPTO_SYMBOLS, DOT_DECIMAL_SCALE, HOME_ONLY_CODES, isCode,
+  qualifiedCode, ROUND_SUFFIX_CODES, SCALE_LETTER_ALT, SCALE_SIGN_ALT, SCALE_WORD_ALT, scaleFactor,
+  SHAPED_CODES, SYMBOL_BY_TOKEN, SYMBOLS,
+} from './tokens';
+import type { SymbolSpec } from './tokens';
 
-/**
- * Where a currency token is allowed to sit relative to its amount.
- *
- * Matching is case-sensitive on purpose: with an `i` flag, ISO codes swallow
- * ordinary English ("try 100 times" → TRY 100, "php 8.2" → PHP 8.2).
- *
- * `prefix`: token before the amount, with at most one space (`RM 5`).
- * `suffix`: token after the amount, with at most one space (`199 kr`).
- * `tight`:  prefix that must touch the digits (`R100`). Reserved for tokens so
- *            short that the spaced form matches prose ("see section R 5").
- */
-interface SymbolSpec {
-  token: string;
-  code: string;
-  prefix: boolean;
-  suffix: boolean;
-  tight: boolean;
-}
-
-const both = (token: string, code: string): SymbolSpec =>
-  ({ token, code, prefix: true, suffix: true, tight: false });
-const prefixOnly = (token: string, code: string): SymbolSpec =>
-  ({ token, code, prefix: true, suffix: false, tight: false });
-const suffixOnly = (token: string, code: string): SymbolSpec =>
-  ({ token, code, prefix: false, suffix: true, tight: false });
-
-const SYMBOLS: SymbolSpec[] = [
-  // Sign symbols, unambiguous, allowed on either side.
-  both('$', 'USD'), both('€', 'EUR'), both('£', 'GBP'), both('¥', 'JPY'),
-  both('￥', 'JPY'), both('₹', 'INR'), both('₩', 'KRW'), both('₦', 'NGN'),
-  both('₱', 'PHP'), both('฿', 'THB'), both('₺', 'TRY'), both('₽', 'RUB'),
-  both('₴', 'UAH'), both('₫', 'VND'), both('₸', 'KZT'), both('₪', 'ILS'),
-  both('₡', 'CRC'), both('﷼', 'SAR'), both('د.إ', 'AED'),
-
-  // Japanese storefronts put 円 after the amount; page translation can turn
-  // it into a glued or spaced English yen suffix (for example, 28,133Yen).
-  suffixOnly('円', 'JPY'), suffixOnly('Yen', 'JPY'),
-  suffixOnly('yen', 'JPY'), suffixOnly('YEN', 'JPY'),
-
-  // Qualified dollar and peso variants.
-  both('US$', 'USD'), both('COL$', 'COP'), both('CLP$', 'CLP'),
-  both('NT$', 'TWD'), both('CDN$', 'CAD'), both('Mex$', 'MXN'),
-  both('MX$', 'MXN'), both('CA$', 'CAD'), both('HK$', 'HKD'),
-  both('NZ$', 'NZD'), both('A$', 'AUD'), both('R$', 'BRL'),
-  both('S$', 'SGD'), both('$U', 'UYU'),
-  // Canada and Australia print the short forms at least as often as CA$/A$.
-  both('C$', 'CAD'), both('AU$', 'AUD'),
-
-  // Peru writes both forms.
-  both('S/.', 'PEN'), both('S/', 'PEN'),
-
-  // Alphabetic tokens. In front of the amount they read as a currency on their
-  // own; behind it they need the amount to be printed like money, or they match
-  // "error code 500 KD" and "Version 5 RM". See LOOSE_NEEDS_PRICE_SHAPE.
-  prefixOnly('Rp', 'IDR'),
-  both('RM', 'MYR'), both('SR', 'SAR'), both('QR', 'QAR'), both('KD', 'KWD'),
-
-  // Alphabetic tokens genuinely written on both sides. The dotted forms are how
-  // Switzerland and Denmark actually print them: "Fr. 89.90", "199 kr."
-  both('Fr.', 'CHF'), both('Fr', 'CHF'),
-  both('kr.', 'SEK'), both('kr', 'SEK'), both('Kr', 'SEK'),
-  both('zł', 'PLN'), both('Kč', 'CZK'), both('Ft', 'HUF'),
-
-  // A bare R glued to the digits is South African rand. Detached from them it
-  // is a letter, unless the amount is printed like money: see
-  // LOOSE_NEEDS_PRICE_SHAPE.
-  { token: 'R', code: 'ZAR', prefix: true, suffix: false, tight: true },
-
-  // Every ISO 4217 code we support, uppercase only.
-  ...[...CURRENCY_BY_CODE.keys()].map((code) => both(code, code)),
-];
-
-/**
- * Crypto tokens, and deliberately not one per convertible asset.
- *
- * Twenty-four assets can be converted *to*; nine tickers plus two glyphs are
- * believed when they appear *on a page*, because the two lists have completely
- * different costs. A new target costs nothing: it rides the same request. A new
- * token costs a class of false positive, and this file has paid that bill
- * before with `error code 500 KD` and `try 100 times`.
- *
- * Left out on purpose:
- * - `ATOM`, `LINK`, `NEAR`, `TON`, `DOT`, `UNI`, `APT`, `FIL`, `ARB`, `OP`,
- *   `ETC`, `ADA`: ordinary words and abbreviations in an all-caps heading.
- * - `SOL`: it is the name of the Peruvian sol, which this extension already
- *   converts. "SOL 30" on a Peruvian page is soles, and reading it as Solana
- *   would be wrong rather than merely noisy.
- * - `Ł`: Polish orthography.
- * - `sats` as a suffix: "1000 sats" is a price and also a username.
- */
-const CRYPTO_SYMBOLS: SymbolSpec[] = [
-  both('₿', 'BTC'), both('Ξ', 'ETH'),
-  ...['BTC', 'ETH', 'XMR', 'USDT', 'USDC', 'DOGE', 'XRP', 'LTC', 'BCH']
-    .map((code) => both(code, code)),
-];
-
-export const SYMBOL_BY_TOKEN = new Map(
-  [...SYMBOLS, ...CRYPTO_SYMBOLS].map((s) => [s.token, s])
-);
+export { SYMBOL_BY_TOKEN };
 
 /**
  * Space characters allowed beside or inside an amount. Newlines are excluded on
@@ -112,7 +22,14 @@ export const SYMBOL_BY_TOKEN = new Map(
  */
 const SPACE_CLASS = ' \\u00A0\\u2000-\\u200A\\u202F';
 const SPACE = `[${SPACE_CLASS}]`;
-const GROUP_SEP = `[,.${SPACE_CLASS}]`;
+/** Switzerland groups with an apostrophe, straight or curly: `1'299.00`. */
+const GROUP_SEP = `[,.'’${SPACE_CLASS}]`;
+
+/**
+ * Cents: two digits, a dash for none (`49,-`, `50.–`), or two raised digits,
+ * which `markedText` tells apart from the rest of the number with `RAISED`.
+ */
+const CENTS = `(?:[,.](?:\\d{1,2}|[-–—]{1,2})|[${SPACE_CLASS}\\s]*${RAISED}\\d{2})`;
 
 /**
  * Three shapes, tried in order:
@@ -132,10 +49,13 @@ const GROUP_SEP = `[,.${SPACE_CLASS}]`;
 const AMOUNT =
   '(?:' +
   `\\d{1,2}(?:,\\d{2})+,\\d{3}(?:\\.\\d{1,2})?` +
-  `|\\d{1,3}(?:${GROUP_SEP}\\d{3}){1,5}(?:[,.]\\d{1,2})?` +
+  `|\\d{1,3}(?:${GROUP_SEP}\\d{3}){1,5}${CENTS}?` +
   `|0[,.]\\d{1,6}` +
-  `|\\d{1,12}(?:[,.]\\d{1,3})?` +
+  `|\\d{1,12}(?:[,.]\\d{1,3}|${CENTS})?` +
   ')';
+
+/** Behind a sign only: `$.99`. Anywhere else a leading dot is a decimal cut short. */
+const SIGNED_AMOUNT = `(?:${AMOUNT}|\\.\\d{2})`;
 
 /**
  * The fourth shape is a price below one unit, and only that: a leading zero,
@@ -182,38 +102,71 @@ function alternation(specs: SymbolSpec[]): string {
     .join('|');
 }
 
-/** An ISO code stands for itself; every other token is a printed symbol. */
-const isCode = (s: SymbolSpec): boolean => s.token === s.code;
+const CJK_SCALE = `[${Object.keys(CJK_SCALES).join('')}]`;
+/** `3万`, and the way both languages write 35,000: `3万5千`, `3만5000`. */
+const CJK_AMOUNT = `${AMOUNT}(?:${CJK_SCALE}{1,2}${SPACE}?(?:\\d{1,4}|\\d,\\d{3})(?!\\d))*(?:${CJK_SCALE}{1,2})?`;
 
-const TIGHT_ALT = alternation(SYMBOLS.filter((s) => s.tight));
-const PREFIX_ALT = alternation(SYMBOLS.filter((s) => s.prefix && !isCode(s)));
-const CODE_ALT = alternation(SYMBOLS.filter((s) => s.prefix && isCode(s)));
-const SUFFIX_ALT = alternation(SYMBOLS.filter((s) => s.suffix));
+/**
+ * Letters that would make a match the middle of a word. Japanese, Chinese and
+ * Korean put no space between words, so theirs do not: `価格は$20です`.
+ */
+const CJK_LETTER = '[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}ー]';
+const WORD_LETTER = `(?!${CJK_LETTER})\\p{L}`;
 
-// Group layout: 1=tight token, 2=amount | 3=symbol token, 4=amount
-//               5=ISO code, 6=amount | 7=amount, 8=suffix token
+const STARTS = `(?<!${WORD_LETTER}|\\d)`;
+/** An amount also refuses to start behind a separator, or on a footnote mark. */
+const AMOUNT_STARTS = `(?<!${WORD_LETTER}|[\\d.,${RAISED}]|\\d['’])`;
+/** Nothing that continues the number, the word or the scale: `$5m2`, `¥3億5千`. */
+const ENDS = `(?!\\d|${CJK_SCALE}|${WORD_LETTER})(?![.,'’]\\d)`;
+/** Tax marks France and Belgium glue to the sign: `4,99€TTC`. */
+const TAX = '(?=(?:TTC|TVAC|HTVA|HT)(?![\\p{L}\\d]))';
+
+/** `$3 million`, `$25k`, `¥3億`. The space is part of the group. */
+const SCALE_AFTER = `(${SPACE}?(?:${SCALE_WORD_ALT})|${SCALE_LETTER_ALT}|${CJK_SCALE}{1,2})?`;
+/** `3 millions d'euros`, `3 millones de euros`, `12 k€`. */
+const SCALE_BETWEEN =
+  `(?:${SPACE}?(${SCALE_WORD_ALT}|${SCALE_SIGN_ALT})(?:${SPACE}(?:d['’]|d[ei]${SPACE}))?)?`;
+
+// Group layout, repeated in `BRANCHES` below:
+//   1=tight token, 2=amount, 3=scale | 4=symbol token, 5=amount, 6=scale
+//   7=ISO code, 8=amount, 9=scale    | 10=amount, 11=scale, 12=suffix token
+//   13=amount with its scales, 14=CJK token | 15=euros, 16=cents
 //
 // Leading lookbehinds keep a match from starting mid-token. The amount-first
 // branch also refuses a leading `.` or `,` so "1.2345 USD" cannot be salvaged
 // as "2345 USD". The trailing lookahead refuses a truncated amount, so
 // "€1234.5678" yields nothing rather than a wrong €1234.56.
 //
-// An ISO code gets its own branch because it needs the space the symbols do
-// not: `RM5` and `Rp5000` are how those are printed, while a three-letter code
-// glued to digits is `CRC32`, `PHP7`, `COP21`, and never a price.
-const PRICE_SOURCE =
-  `(?:(?<![\\p{L}\\d])(${TIGHT_ALT})(${AMOUNT})` +
-  `|(?<![\\p{L}\\d])(${PREFIX_ALT})${SPACE}?(${AMOUNT})` +
-  `|(?<![\\p{L}\\d])(${CODE_ALT})${SPACE}(${AMOUNT})` +
-  `|(?<![\\p{L}\\d.,])(${AMOUNT})${SPACE}?(${SUFFIX_ALT}))` +
-  `(?![\\p{L}\\d])(?![.,]\\d)`;
+// An ISO code gets its own branch because the space matters there: `RM5` and
+// `Rp5000` are how those are printed, while a three-letter code glued to digits
+// is `CRC32`, `PHP7`, `COP21`. `parseMatch` lets a glued one through when the
+// amount cannot be anything but money (`EUR49.99`).
+const priceSource = lazy(() => {
+  const TIGHT_ALT = alternation(SYMBOLS.filter((s) => s.tight));
+  const PREFIX_ALT = alternation(SYMBOLS.filter((s) => s.prefix && !isCode(s)));
+  const CODE_ALT = alternation(SYMBOLS.filter((s) => s.prefix && isCode(s)));
+  const SUFFIX_ALT = alternation(SYMBOLS.filter((s) => s.suffix));
+  const CJK_ALT = [...CJK_SYMBOLS]
+    .sort((a, b) => b.token.length - a.token.length)
+    .map((s) => (s.not ? `${s.token}(?![${s.not}])` : s.token))
+    .join('|');
 
-const PRICE_REGEX = new RegExp(PRICE_SOURCE, 'u');
-const GLOBAL_PRICE_REGEX = new RegExp(PRICE_SOURCE, 'gu');
+  return (
+    `(?:${STARTS}(${TIGHT_ALT})(${AMOUNT})${SCALE_AFTER}${ENDS}` +
+    `|${STARTS}(${PREFIX_ALT})${SPACE}?(${SIGNED_AMOUNT})${SCALE_AFTER}${ENDS}` +
+    `|${STARTS}((?:${CODE_ALT})${SPACE}?)(${AMOUNT})${SCALE_AFTER}${ENDS}` +
+    `|${AMOUNT_STARTS}(${AMOUNT})${SCALE_BETWEEN}${SPACE}?(${SUFFIX_ALT})(?:${TAX}|${ENDS})` +
+    `|(?<!${CJK_SCALE})${AMOUNT_STARTS}(${CJK_AMOUNT})${SPACE}?(${CJK_ALT})(?!\\d)` +
+    // `5€50`, unless a second sign says these are two prices side by side.
+    `|${AMOUNT_STARTS}(\\d{1,6}|\\d{1,3}(?:${GROUP_SEP}\\d{3})+)€(\\d{2})${ENDS}(?!${SPACE}?€))`
+  );
+});
+
+const fiatRegex = lazy(() => new RegExp(priceSource(), 'gu'));
 
 /**
  * Group layout continues where the fiat source stopped:
- *   9=glyph, 10=amount | 11=code, 12=amount | 13=amount, 14=token
+ *   17=glyph, 18=amount | 19=code, 20=amount | 21=amount, 22=token
  *
  * A glyph may touch its digits (`₿0.05`); a ticker may not (`BTC 0.05`), for
  * the same reason `CRC32` and `PHP7` are not prices.
@@ -224,12 +177,24 @@ function cryptoSource(): string {
   const every = alternation(CRYPTO_SYMBOLS);
 
   return (
-    `(?:(?<![\\p{L}\\d])(${glyphs})${SPACE}?(${CRYPTO_AMOUNT})` +
-    `|(?<![\\p{L}\\d])(${codes})${SPACE}(${CRYPTO_AMOUNT})` +
-    `|(?<![\\p{L}\\d.,])(${CRYPTO_AMOUNT})${SPACE}?(${every}))` +
-    `(?![\\p{L}\\d])(?![.,]\\d)`
+    `(?:${STARTS}(${glyphs})${SPACE}?(${CRYPTO_AMOUNT})` +
+    `|${STARTS}(${codes})${SPACE}(${CRYPTO_AMOUNT})` +
+    `|${AMOUNT_STARTS}(${CRYPTO_AMOUNT})${SPACE}?(${every}))` +
+    ENDS
   );
 }
+
+/** Where each branch of the two sources keeps its parts. */
+const BRANCHES: { token: number; amount: number; scale?: number; side: TokenSide; tight?: boolean }[] = [
+  { token: 1, amount: 2, scale: 3, side: 'before', tight: true },
+  { token: 4, amount: 5, scale: 6, side: 'before' },
+  { token: 7, amount: 8, scale: 9, side: 'before' },
+  { token: 12, amount: 10, scale: 11, side: 'after' },
+  { token: 14, amount: 13, side: 'after' },
+  { token: 17, amount: 18, side: 'before' },
+  { token: 19, amount: 20, side: 'before' },
+  { token: 22, amount: 21, side: 'after' },
+];
 
 /**
  * Two compiled sources rather than one that always carries crypto: a profile
@@ -237,7 +202,7 @@ function cryptoSource(): string {
  * at the same cost. The crypto pair is built the first time it is needed and
  * never for anyone else.
  */
-let cryptoRegexes: { one: RegExp; all: RegExp } | null = null;
+const cryptoRegex = lazy(() => new RegExp(`(?:${priceSource()})|(?:${cryptoSource()})`, 'gu'));
 let cryptoDetection = false;
 
 /**
@@ -250,25 +215,33 @@ export function setCryptoDetection(enabled: boolean): void {
   cryptoDetection = enabled;
 }
 
-function priceRegexes(): { one: RegExp; all: RegExp } {
-  if (!cryptoDetection) return { one: PRICE_REGEX, all: GLOBAL_PRICE_REGEX };
-  if (!cryptoRegexes) {
-    const source = `(?:${PRICE_SOURCE})|(?:${cryptoSource()})`;
-    cryptoRegexes = { one: new RegExp(source, 'u'), all: new RegExp(source, 'gu') };
-  }
-  return cryptoRegexes;
+function priceRegex(): RegExp {
+  return cryptoDetection ? cryptoRegex() : fiatRegex();
 }
 
 const DIGIT_REGEX = /\d/;
 
-/**
- * ISO codes that are also an English word, a language, a checksum or a summit.
- * They are accepted only on an amount printed the way money is printed: a
- * thousands group, or a full two-digit minor unit. `PHP 8.2` is a release,
- * `PHP 1,299` and `PHP 129.99` are prices.
- */
-const AMBIGUOUS_CODES = new Set(['PHP', 'TRY', 'CRC', 'COP']);
-const PRICE_SHAPED = new RegExp(`(?:[,.]\\d\\d|${GROUP_SEP}\\d{3})`, 'u');
+/** Printed the way money is printed: a thousands group, or a full minor unit. */
+const PRICE_SHAPED = new RegExp(`(?:[,.]\\d\\d|[,.][-–—]|${RAISED}\\d\\d|${GROUP_SEP}\\d{3})`, 'u');
+
+/** What a page from the currency's own country still has to look like. */
+const HOME_AMOUNT = /^\d{2,}$/;
+
+/** Codes glued to a round amount that name nothing else: `USD49`. `EUR40` is a shoe size. */
+const GLUED_CODES = new Set(['USD', 'GBP', 'CHF']);
+
+/** Octane ratings, which carry the letters of the Romanian leu. */
+const OCTANE = /^(?:[89]\d|10[0-2])$/;
+
+/** `the 2000 Euro` is a championship, and `2024 Euro` too. `1999 Euro` is a price. */
+const YEAR = /^(?:19|20)\d\d$/;
+const EURO_YEAR = /^20(?:0[48]|1[26]|2[048])$/;
+const EURO_GAMES = /^\s(?:under|u-?\d\d|women|finals?|qualif|champion)/i;
+
+/** A currency sign right behind the amount, that belongs to it and not to a next price. */
+const signFollows = lazy(() => new RegExp(
+  `^${SPACE}?(?:${alternation(SYMBOLS.filter((s) => s.suffix && !isCode(s)))})(?!${SPACE}?\\d)`, 'u'
+));
 
 /**
  * What a ticker must not sit next to: a bare run of four digits or more.
@@ -279,11 +252,11 @@ const PRICE_SHAPED = new RegExp(`(?:[,.]\\d\\d|${GROUP_SEP}\\d{3})`, 'u');
 const CRYPTO_BARE_INTEGER = /^\d{4,}$/u;
 
 /** Tokens one character away from prose, where a lone digit means noise. */
-const NEEDS_TWO_DIGITS = new Set(['R', 'S/']);
+const NEEDS_TWO_DIGITS = new Set(['R', 'S/', ':-']);
 
 /**
  * Readings that only hold on an amount printed the way money is printed, the
- * same bar `AMBIGUOUS_CODES` has to clear: a thousands group, or a full
+ * same bar `SHAPED_CODES` have to clear: a thousands group, or a full
  * two-digit minor unit.
  *
  * These four letters behind an amount, and a lone `R` not glued to one, are
@@ -293,8 +266,16 @@ const NEEDS_TWO_DIGITS = new Set(['R', 'S/']);
  * `47.49 QR` and `R 199.50` have to be readable. The shape is what tells the
  * two apart: a code number is round and bare, a price is not.
  */
-const SUFFIX_NEEDS_PRICE_SHAPE = new Set(['SR', 'QR', 'KD', 'RM']);
+const SUFFIX_NEEDS_PRICE_SHAPE = new Set(['SR', 'QR', 'KD', 'RM', 'đ']);
+
+/** The same bar on either side, lifted on a page from the country itself. */
+const NEEDS_PRICE_SHAPE = new Set(['DH', 'Dh', 'dh', 'lei', 'Lei', 'LEI']);
+
+/** Tokens that count hundredths. */
+const CENT_TOKENS = new Set(['¢']);
+
 const STRIPPABLE_SPACE = new RegExp(`[${SPACE_CLASS}]`, 'g');
+const GROUP_MARKS = new RegExp(`['’${SPACE_CLASS}]`, 'g');
 
 /**
  * Upper half of a range: a dash, then a bare amount. `%` and `‰` are excluded
@@ -302,11 +283,22 @@ const STRIPPABLE_SPACE = new RegExp(`[${SPACE_CLASS}]`, 'g');
  */
 const RANGE_DASH = `${SPACE}*[-‐‑‒–—~]${SPACE}*`;
 const RANGE_AFTER = new RegExp(
-  `^${RANGE_DASH}(${AMOUNT})(?![\\p{L}\\d%‰])(?!${SPACE}*[%‰])`,
+  `^${RANGE_DASH}(${AMOUNT})${SCALE_AFTER}(?![\\p{L}\\d%‰])(?!${SPACE}*[%‰])`,
   'u'
 );
-const RANGE_BEFORE = new RegExp(`(?<![\\p{L}\\d.,])(${AMOUNT})${RANGE_DASH}$`, 'u');
+const RANGE_BEFORE = new RegExp(
+  `(?<![\\p{L}\\d.,])(${AMOUNT})(?:${SPACE}?(${SCALE_SIGN_ALT}))?${RANGE_DASH}$`, 'u'
+);
+/** `1 трлн 460 млрд руб.`: the second scale ends an amount that began before it. */
+const scaledBefore = lazy(() => new RegExp(`\\d${SPACE}?(?:${SCALE_WORD_ALT})${SPACE}$`, 'u'));
 const RANGE_BETWEEN = new RegExp(`^${RANGE_DASH}$`, 'u');
+
+/**
+ * How far from a price the other half of its range is looked for. The longest
+ * amount is 27 characters. Reading the whole text instead made a page of
+ * prices quadratic: 8,000 of them held the tab for five seconds.
+ */
+const RANGE_REACH = 64;
 
 /**
  * Currencies whose minor unit is three digits, so `1.234` really is 1.234.
@@ -315,7 +307,7 @@ const RANGE_BETWEEN = new RegExp(`^${RANGE_DASH}$`, 'u');
  * exactly like the US: `KD 1,250` is a thousand two hundred and fifty dinars,
  * `KD 1.250` is one and a quarter.
  */
-const THREE_DECIMAL_CURRENCIES = new Set(['KWD', 'BHD', 'OMR', 'JOD', 'TND']);
+const THREE_DECIMAL_CURRENCIES = new Set(['KWD', 'BHD', 'OMR', 'JOD', 'TND', 'LYD']);
 
 /**
  * Same exception, wider reason: `1.005 BTC` is one and a bit, never a thousand
@@ -333,7 +325,12 @@ const isManyDecimal = (code: string): boolean =>
 const LEADING_GROUP = /^[1-9]\d{0,2}$/;
 
 export function normalizeAmount(raw: string, code: string): number {
-  const s = raw.replace(STRIPPABLE_SPACE, '');
+  const raised = raw.indexOf(RAISED);
+  if (raised !== -1) {
+    return parseFloat(`${raw.slice(0, raised).replace(/\D/g, '')}.${raw.slice(raised + 1)}`);
+  }
+  // `49,-` has no cents, and says so.
+  const s = raw.replace(GROUP_MARKS, '').replace(/[.,][-–—]+$/, '');
   const lastComma = s.lastIndexOf(',');
   const lastDot = s.lastIndexOf('.');
 
@@ -379,6 +376,47 @@ interface RawMatch {
   family: Family | null;
   /** The currency was printed beside the token: `$49 CAD`, `CAD $49`. */
   written: boolean;
+  /** What the printed amount was multiplied by: a million in `$3 million`. */
+  scale: number;
+}
+
+/** What the text sits in, as far as reading it goes. */
+interface ReadOptions {
+  textSource?: 'full' | 'direct';
+  resolve?: TokenResolver;
+  /** Program code, where `$1` is an argument: only an amount shaped like money counts. */
+  code?: boolean;
+}
+
+/** `3만5000` is 35,000: every scale covers the digits in front of it. */
+const CJK_PART = new RegExp(`(${AMOUNT})(${CJK_SCALE}*)`, 'gu');
+
+function cjkAmount(raw: string, code: string): number {
+  let total = 0;
+  for (const [, digits, scales] of raw.matchAll(CJK_PART)) {
+    total += normalizeAmount(digits, code) * (scaleFactor(scales, code) ?? 1);
+  }
+  return total;
+}
+
+/** `1.1 × 1e9` without the binary tail. */
+const scaled = (amount: number, factor: number): number =>
+  factor === 1 ? amount : Number((amount * factor).toPrecision(12));
+
+/**
+ * Three digits behind a lone separator are thousands in `$1,234` and decimals
+ * in `$1.234 billion`: nobody groups an amount and then scales it by a word
+ * chosen to keep it short. Which separator is the decimal follows the word.
+ */
+export function scaledAmount(
+  raw: string, code: string, word: string, factor: number,
+  decimal = DOT_DECIMAL_SCALE.test(word) ? '.' : ','
+): number {
+  const lone = /^(\d{1,3})([.,])(\d{3})$/.exec(raw);
+  const amount = lone && lone[2] === decimal
+    ? parseFloat(`${lone[1]}.${lone[3]}`)
+    : normalizeAmount(raw, code);
+  return scaled(amount, factor);
 }
 
 /**
@@ -406,110 +444,148 @@ function writtenCode(
   return null;
 }
 
-function parseMatch(
-  match: RegExpMatchArray,
-  index: number,
-  textSource: 'full' | 'direct' | undefined,
-  resolve: TokenResolver | undefined
-): RawMatch | null {
-  let token: string;
-  let rawAmount: string;
-  let side: TokenSide;
+/**
+ * One regex match as a price, or the index to read on from when it is not one.
+ *
+ * A refusal must not swallow what follows: in `TOP 10 €` the refused `TOP 10`
+ * holds the amount of the real price.
+ */
+function parseMatch(match: RegExpExecArray, options: ReadOptions): RawMatch | number {
+  const { input, index } = match;
+  const whole = index + match[0].length;
+
+  let side: TokenSide = 'after';
+  let token = '€';
+  let rawAmount = '';
+  let scaleText = '';
   // Only the first branch is the one that requires the token to touch the
   // digits, and `R` is the only token that reads differently either way.
   let tight = false;
-
-  if (match[1]) {
-    token = match[1];
-    rawAmount = match[2];
-    side = 'before';
-    tight = true;
-  } else if (match[3]) {
-    token = match[3];
-    rawAmount = match[4];
-    side = 'before';
-  } else if (match[5]) {
-    token = match[5];
-    rawAmount = match[6];
-    side = 'before';
-  } else if (match[8]) {
-    token = match[8];
-    rawAmount = match[7];
-    side = 'after';
-  } else if (match[9]) {
-    token = match[9];
-    rawAmount = match[10];
-    side = 'before';
-  } else if (match[11]) {
-    token = match[11];
-    rawAmount = match[12];
-    side = 'before';
-  } else if (match[14]) {
-    token = match[14];
-    rawAmount = match[13];
-    side = 'after';
+  const cents = match[16];
+  if (cents) {
+    rawAmount = `${match[15]}.${cents}`;
   } else {
-    return null;
+    const branch = BRANCHES.find((b) => match[b.token]);
+    if (!branch) return whole;
+    token = match[branch.token];
+    rawAmount = match[branch.amount];
+    scaleText = (branch.scale && match[branch.scale]) || '';
+    side = branch.side;
+    tight = branch.tight ?? false;
   }
+  /** Past the first half of the match, whichever it is. */
+  const refused = index + (side === 'before' ? token.trimEnd().length : rawAmount.length);
 
   // `CA $30` captures the space the alternation allowed inside the token.
-  const spec = SYMBOL_BY_TOKEN.get(token.replace(STRIPPABLE_SPACE, ''));
-  if (!spec) return null;
+  const name = token.replace(STRIPPABLE_SPACE, '');
+  const spec = SYMBOL_BY_TOKEN.get(name);
+  if (!spec) return refused;
 
   // A minus sign in front is a discount line, and converting it to a positive
   // amount says the opposite of what the page says. A dash between two digits
   // is a range and stays allowed.
-  const before = match.input?.slice(0, index) ?? '';
-  const sign = before.at(-1);
-  if ((sign === '-' || sign === '−') && !/\d$/.test(before.slice(0, -1))) return null;
-
-  // These codes are ordinary words or version numbers far more often than
-  // money: "Requires PHP 8", "TRY 100 TIMES", "COP 21". A real price in one of
-  // them is printed like a price, grouped or with a full minor unit.
-  if (AMBIGUOUS_CODES.has(spec.token) && !PRICE_SHAPED.test(rawAmount)) return null;
-
-  // A ticker next to a long round integer is an address, a postal code or an
-  // identifier far more often than a price: "ETH 8092" is Zurich. A crypto
-  // amount that is really a price either carries a separator or is small.
-  if (isCryptoCode(spec.code) && isCode(spec) && CRYPTO_BARE_INTEGER.test(rawAmount)) return null;
-
-  // One digit behind a token this short is an identifier: "R2-D2", "Model S/ 3".
-  // A real R5 loses out, which is rarer than the noise the rule keeps out.
-  if (NEEDS_TWO_DIGITS.has(spec.token) && /^\d$/.test(rawAmount)) return null;
-
-  // The looser readings, and only those: a letter pair behind the amount, or an
-  // `R` that let go of its digits. Both stay off anything not shaped like money.
-  const loose =
-    side === 'after' ? SUFFIX_NEEDS_PRICE_SHAPE.has(spec.token) : spec.token === 'R' && !tight;
-  if (loose && !PRICE_SHAPED.test(rawAmount)) return null;
+  const sign = input[index - 1];
+  if ((sign === '-' || sign === '−') && !/\d/.test(input[index - 2] ?? '')) return whole;
 
   // `$`, `kr` and `¥` mean different currencies in different markets. A code
   // printed beside the token settles it; otherwise the page resolves it, and
   // without a resolver the historical default stands.
-  const family = familyOfToken(token);
-  const written = family && match.input
-    ? writtenCode(match.input, index, index + match[0].length, family)
-    : null;
-  const currencyCode = written?.code ?? (resolve ? resolve(token, spec.code) : spec.code);
-  const start = written?.start ?? index;
-  const end = written?.end ?? index + match[0].length;
-  // A reading the user locked is theirs, not a guess to warn about.
-  const locked = resolve?.locked?.has(token.replace(STRIPPABLE_SPACE, '')) ?? false;
+  const { resolve } = options;
+  const family = familyOfToken(name);
 
-  const amount = normalizeAmount(rawAmount, currencyCode);
-  if (!Number.isFinite(amount) || amount <= 0) return null;
+  // A scale these letters cannot be here (`$5 mil`, `€5 cr`) is a word behind
+  // the price, not a part of it.
+  const word = scaleText.trim();
+  const factor = word ? scaleFactor(word, spec.code) : 1;
+  // `$5 mil` is five million in slang, and five is wrong whoever wrote it.
+  if (factor === null && (side === 'after' || /^mil$/i.test(word))) return refused;
+  if (word && side === 'after' && scaledBefore().test(input.slice(Math.max(0, index - 16), index))) return whole;
+  const matchedEnd = factor === null ? whole - scaleText.length : whole;
+
+  const qualified = side === 'after' ? qualifiedCode(name, input.slice(whole, whole + 24)) : undefined;
+  if (qualified?.code === null) return whole;
+  const written = qualified?.code
+    ? { code: qualified.code, start: index, end: whole + qualified.length }
+    : family ? writtenCode(input, index, matchedEnd, family) : null;
+  const currencyCode = written?.code ?? (resolve ? resolve(name, spec.code) : spec.code);
+
+  const shaped = PRICE_SHAPED.test(rawAmount) || (word !== '' && factor !== null);
+  const atHome = resolve?.home === currencyCode && HOME_AMOUNT.test(rawAmount);
+
+  // `TV 4K € 499`: a sign held apart from the letter by a space, with a number
+  // behind it, belongs to that number.
+  if (/^[kKM]$/.test(word) && side === 'after' &&
+      /\s$/.test(input.slice(index, whole - token.length)) &&
+      /^\s?\d/.test(input.slice(whole, whole + 2))) return refused;
+
+  if (isCode(spec)) {
+    if (HOME_ONLY_CODES.has(name) && resolve?.home !== name) return refused;
+    // These codes are ordinary words or version numbers far more often than
+    // money: "Requires PHP 8", "TRY 100 TIMES", "COP 21". A real price in one of
+    // them is printed like a price, grouped or with a full minor unit.
+    if (SHAPED_CODES.has(name)) {
+      const round = side === 'after' && ROUND_SUFFIX_CODES.has(name) &&
+        /^\d{2,}$/.test(rawAmount) && !(name === 'RON' && OCTANE.test(rawAmount));
+      // One letter is not enough of a shape for a word: `TRY 4K FOR FREE`.
+      const letter = word.length === 1 && !PRICE_SHAPED.test(rawAmount);
+      if ((!shaped || letter) && !atHome && !round) return refused;
+      // `GEL 12,50 €` is a shower gel, and the euros are the price.
+      if (side === 'before' && signFollows().test(input.slice(matchedEnd, matchedEnd + 12))) return refused;
+    }
+    const glued = side === 'before' && !/\s$/.test(token) && !isCryptoCode(name);
+    if (glued && (SHAPED_CODES.has(name) || !(shaped || GLUED_CODES.has(name)))) return refused;
+
+    // A ticker next to a long round integer is an address, a postal code or an
+    // identifier far more often than a price: "ETH 8092" is Zurich. A crypto
+    // amount that is really a price either carries a separator or is small.
+    if (isCryptoCode(name) && CRYPTO_BARE_INTEGER.test(rawAmount)) return refused;
+  } else {
+    // One digit behind a token this short is an identifier: "R2-D2", "Model S/ 3".
+    // A real R5 loses out, which is rarer than the noise the rule keeps out.
+    if (NEEDS_TWO_DIGITS.has(name) && /^\d$/.test(rawAmount)) return refused;
+    // The looser readings, and only those: a letter pair behind the amount, or an
+    // `R` that let go of its digits. Both stay off anything not shaped like money.
+    const loose = NEEDS_PRICE_SHAPE.has(name) ||
+      (side === 'after' ? SUFFIX_NEEDS_PRICE_SHAPE.has(name) : name === 'R' && !tight);
+    if (loose && !shaped && !atHome) return refused;
+    if (options.code && !shaped) return refused;
+    // `the 3 Rs`
+    if (name === 'Rs' && side === 'after' && /^\d$/.test(rawAmount)) return refused;
+    if (/^Euros?$/.test(name) && YEAR.test(rawAmount) && (EURO_YEAR.test(rawAmount) ||
+        EURO_GAMES.test(input.slice(whole, whole + 12)) ||
+        /\bthe\s$/i.test(input.slice(Math.max(0, index - 5), index)))) return refused;
+    // `2025 CFA exam`, which a page from West Africa would mean as money.
+    if (name === 'CFA' && /^20[1-4]\d$/.test(rawAmount) && !atHome) return refused;
+    // `see you at 10:-)`
+    if (name === ':-' && /[()DPp|/\\]/.test(input[whole] ?? '')) return refused;
+  }
+
+  const start = written?.start ?? index;
+  const end = written?.end ?? matchedEnd;
+  // A reading the user locked is theirs, not a guess to warn about.
+  const locked = resolve?.locked?.has(name) ?? false;
+
+  let amount = match[14]
+    ? cjkAmount(rawAmount, currencyCode)
+    : word && factor
+      // `12,345 millions d'euros`: the word is English as well, the elision is not.
+      ? scaledAmount(rawAmount, currencyCode, word, factor, /\sd(?:e\s|['’])/.test(match[0]) ? ',' : undefined)
+      : normalizeAmount(rawAmount, currencyCode);
+  if (CENT_TOKENS.has(name)) amount /= 100;
+  if (!Number.isFinite(amount) || amount <= 0) return refused;
 
   return {
     side,
     family,
     written: written !== null,
+    scale: factor ?? 1,
     price: {
       amount,
       currencyCode,
-      matchedText: match.input?.slice(start, end) ?? match[0],
+      matchedText: input.slice(start, end),
       matchStart: start,
       matchEnd: end,
-      textSource,
+      textSource: options.textSource,
       // Only when the page actually changed the reading: a `$` on a .ca domain,
       // not every `$` in existence. The tooltip says so, and a claim that fires
       // on every price is a claim nobody reads.
@@ -544,33 +620,53 @@ function mergeRanges(text: string, matches: RawMatch[]): DetectedPrice[] {
     // writes the code once for both ends, so the upper one lends it.
     const next = matches[i + 1];
     const lends = next?.written && !current.written && current.family === next.family;
-    if (next && (next.price.currencyCode === price.currencyCode || lends)) {
+    if (next && next.price.matchStart! - end <= RANGE_REACH &&
+        (next.price.currencyCode === price.currencyCode || lends)) {
       const between = text.slice(end, next.price.matchStart!);
       if (RANGE_BETWEEN.test(between) && next.price.amount > price.amount) {
+        // `$5–$10 million`: the scale was printed once, for both.
+        const lower = current.scale === 1 && next.scale > 1 && price.amount * next.scale < next.price.amount
+          ? scaled(price.amount, next.scale)
+          : price.amount;
         const currency = lends
           ? { currencyCode: next.price.currencyCode, inferred: next.price.inferred }
           : {};
-        out.push({ ...price, ...currency, amountMax: next.price.amount, matchEnd: next.price.matchEnd });
+        out.push({
+          ...price, ...currency, amount: lower, amountMax: next.price.amount, matchEnd: next.price.matchEnd,
+        });
         i++;
         continue;
       }
     }
 
-    // A bare number on the far side of the token: "€10-20", "10-20 kr".
+    // A bare number on the far side of the token: "€10-20", "10-20 kr". Looked
+    // for within reach only, and a match that touches the edge of what was
+    // looked at is a number cut in two, not the end of a range.
     if (current.side === 'before') {
-      const tail = RANGE_AFTER.exec(text.slice(end));
-      if (tail) {
-        const max = normalizeAmount(tail[1], price.currencyCode);
-        if (Number.isFinite(max) && max > price.amount) {
+      const near = text.slice(end, end + RANGE_REACH);
+      const tail = RANGE_AFTER.exec(near);
+      if (tail && (tail[0].length < near.length || end + near.length === text.length)) {
+        const word = tail[2]?.trim() ?? '';
+        const factor = word ? scaleFactor(word, price.currencyCode) ?? 1 : 1;
+        const max = word
+          ? scaledAmount(tail[1], price.currencyCode, word, factor)
+          : normalizeAmount(tail[1], price.currencyCode);
+        // `$5-10 million` is five million to ten.
+        const lower = current.scale === 1 && price.amount * factor < max
+          ? scaled(price.amount, factor)
+          : price.amount;
+        if (Number.isFinite(max) && max > lower) {
           claimedUntil = end + tail[0].length;
-          out.push({ ...price, amountMax: max, matchEnd: claimedUntil });
+          out.push({ ...price, amount: lower, amountMax: max, matchEnd: claimedUntil });
           continue;
         }
       }
     } else {
-      const head = RANGE_BEFORE.exec(text.slice(0, start));
-      if (head) {
-        const min = normalizeAmount(head[1], price.currencyCode);
+      const from = Math.max(0, start - RANGE_REACH);
+      const head = RANGE_BEFORE.exec(text.slice(from, start));
+      if (head && (head.index > 0 || from === 0)) {
+        const factor = head[2] ? scaleFactor(head[2], price.currencyCode) ?? 1 : current.scale;
+        const min = scaled(normalizeAmount(head[1], price.currencyCode), factor);
         if (Number.isFinite(min) && min > 0 && min < price.amount) {
           out.push({
             ...price,
@@ -589,8 +685,26 @@ function mergeRanges(text: string, matches: RawMatch[]): DetectedPrice[] {
   return out;
 }
 
-/** Reads schema.org and data-* annotations, which beat any regex when present. */
-function trySemanticDetection(element: Element): DetectedPrice | null {
+/** Text read to tell whether an annotated container prints a price itself. */
+const PRINTED_REACH = 2000;
+
+function printsPrice(container: Element): boolean {
+  const glued = (container.textContent ?? '').slice(0, PRINTED_REACH);
+  if (!DIGIT_REGEX.test(glued)) return false;
+  // Both readings: `<i>$</i><b>79</b>` is a price only when glued, and
+  // `<h3>Lamp</h3><b>$79</b>` only when not.
+  if (readAll(glued, {}).length) return true;
+  const apart = collectSegments(container, false).map((s) => s.node.data).join('\n');
+  return readAll(apart.slice(0, PRINTED_REACH), {}).length > 0;
+}
+
+/**
+ * Reads schema.org and data-* annotations, which beat any regex when present.
+ *
+ * A currency alone (`data-currency="CAD"` on a card printing `$79.00`) prices
+ * nothing, and still says which dollar that is.
+ */
+function trySemanticDetection(element: Element): DetectedPrice | { currencyCode: string } | null {
   let el: Element | null = element;
   let rawAmount: string | null = null;
   let currencyCode: string | null = null;
@@ -648,7 +762,10 @@ function trySemanticDetection(element: Element): DetectedPrice | null {
       }
     }
 
-    if (el.hasAttribute('data-price') && rawAmount === null) {
+    // A card that carries `data-price` and prints its price has said it twice,
+    // and the printed one is what the user reads: the attribute can be cents
+    // (`data-price="7900"` under $79.00), and it priced the card's title too.
+    if (el.hasAttribute('data-price') && rawAmount === null && !printsPrice(el)) {
       rawAmount = digitsOnly(el.getAttribute('data-price') ?? '');
     }
     if (el.hasAttribute('data-currency') && currencyCode === null) {
@@ -660,8 +777,8 @@ function trySemanticDetection(element: Element): DetectedPrice | null {
   }
 
   // A currency we cannot convert (loyalty points, "CREDITS") is not a price.
-  if (rawAmount === null || currencyCode === null) return null;
-  if (!CURRENCY_BY_CODE.has(currencyCode)) return null;
+  if (currencyCode === null || !CURRENCY_BY_CODE.has(currencyCode)) return null;
+  if (rawAmount === null) return { currencyCode };
 
   const amount = normalizeAmount(rawAmount, currencyCode);
   if (!Number.isFinite(amount) || amount <= 0) return null;
@@ -669,73 +786,82 @@ function trySemanticDetection(element: Element): DetectedPrice | null {
   return { amount, currencyCode };
 }
 
-function tryRegexDetection(text: string, resolve?: TokenResolver): DetectedPrice | null {
-  if (!DIGIT_REGEX.test(text)) return null;
-  const match = priceRegexes().one.exec(text);
-  if (!match) return null;
-  const parsed = parseMatch(match, match.index, undefined, resolve);
-  if (!parsed) return null;
-  return mergeRanges(text, [parsed])[0] ?? null;
-}
-
-function tryRegexDetectionAll(
-  text: string,
-  textSource: 'full' | 'direct',
-  resolve?: TokenResolver
-): DetectedPrice[] {
-  // Every branch of PRICE_SOURCE requires a digit, so text without one cannot
+function readAll(text: string, options: ReadOptions): DetectedPrice[] {
+  // Every branch of `priceSource` requires a digit, so text without one cannot
   // match. Skipping the scan turns a 160 µs hover over a paragraph into 0.1 µs,
   // and most of the text on a page has no digit in it at all.
   if (!DIGIT_REGEX.test(text)) return [];
 
   const raw: RawMatch[] = [];
-  // `matchAll` keeps no cursor on the shared regex, so nothing here can be left
-  // in a bad state for the next call.
-  for (const match of text.matchAll(priceRegexes().all)) {
-    const parsed = parseMatch(match, match.index ?? 0, textSource, resolve);
-    if (parsed) raw.push(parsed);
+  const regex = priceRegex();
+  regex.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(text))) {
+    const parsed = parseMatch(match, options);
+    if (typeof parsed === 'number') { regex.lastIndex = parsed; continue; }
+    raw.push(parsed);
+    regex.lastIndex = Math.max(match.index + 1, Math.min(regex.lastIndex, parsed.price.matchEnd!));
   }
   if (!raw.length) return [];
-  return mergeRanges(text, raw);
-}
-
-/**
- * Get text from direct text nodes only (excludes child element text).
- * Handles cases like <td><span>-20%</span> ¥ 159.71</td> where the price
- * is in a text node alongside child elements.
- */
-function directTextContent(element: Element): string {
-  let text = '';
-  for (const node of element.childNodes) {
-    if (node.nodeType === Node.TEXT_NODE) text += node.textContent ?? '';
-  }
-  return text;
+  return mergeRanges(text, raw).map((price) => ({
+    ...price,
+    matchedText: text.slice(price.matchStart, price.matchEnd),
+  }));
 }
 
 /** Anything `trySemanticDetection` could possibly read. */
 const SEMANTIC_SELECTOR = '[itemprop],[itemscope],[data-price],[data-currency]';
+
+/** Program text: the elements made for it, and the editors that draw their own. */
+const CODE_SELECTOR =
+  'code,pre,kbd,samp,tt,.hljs,.blob-code,.react-code-text,.cm-editor,.CodeMirror,.monaco-editor';
+
+/** Reads `$` as the currency the markup names, unless the user chose one. */
+function declaredReader(code: string, resolve?: TokenResolver): TokenResolver {
+  const family = familyOfCode(code);
+  const read = (token: string, fallback: string): string =>
+    family && familyOfToken(token) === family && !resolve?.locked?.has(token)
+      ? code
+      : resolve?.(token, fallback) ?? fallback;
+  return Object.assign(read, { locked: resolve?.locked, home: resolve?.home });
+}
 
 export function detectPricesFromElement(element: Element, resolve?: TokenResolver): DetectedPrice[] {
   try {
     // One native selector match beats walking six ancestors and asking each of
     // them for four attributes, and the vast majority of pages carry none of
     // this markup at all.
+    let reader = resolve;
     if (element.closest(SEMANTIC_SELECTOR)) {
       const semantic = trySemanticDetection(element);
-      if (semantic) return [semantic];
+      if (semantic && 'amount' in semantic) return [semantic];
+      if (semantic) reader = declaredReader(semantic.currencyCode, resolve);
     }
 
     const fullText = element.textContent ?? '';
     // Non-leaf elements with short content are likely price containers (Steam, Amazon…)
     // so use full textContent: nested prices are found, hitboxes handle precision.
-    // Long elements use directTextContent to avoid matching entire paragraphs.
-    const textSource = element.childElementCount === 0 || fullText.trim().length <= 150
-      ? 'full'
-      : 'direct';
-    const text = textSource === 'full' ? fullText : directTextContent(element);
+    // Long elements use their direct text to avoid matching entire paragraphs.
+    const leaf = element.childElementCount === 0;
+    const textSource = leaf || fullText.trim().length <= 150 ? 'full' : 'direct';
+    if (!DIGIT_REGEX.test(fullText)) return [];
 
-    if (!text.trim()) return [];
-    return tryRegexDetectionAll(text, textSource, resolve);
+    const options: ReadOptions = {
+      textSource,
+      resolve: reader,
+      code: element.closest(CODE_SELECTOR) !== null,
+    };
+    if (leaf) return readAll(fullText, options);
+
+    const { text, marks } = markedText(collectSegments(element, textSource === 'direct'));
+    const prices = readAll(text, options);
+    if (!marks.length) return prices;
+    return prices.map((price) => ({
+      ...price,
+      matchedText: price.matchedText?.replaceAll(RAISED, ''),
+      matchStart: unmark(price.matchStart!, marks),
+      matchEnd: unmark(price.matchEnd!, marks),
+    }));
   } catch {
     return [];
   }
@@ -743,7 +869,7 @@ export function detectPricesFromElement(element: Element, resolve?: TokenResolve
 
 export function detectPriceFromText(text: string, resolve?: TokenResolver): DetectedPrice | null {
   try {
-    return tryRegexDetection(text.trim(), resolve);
+    return readAll(text.trim(), { resolve })[0] ?? null;
   } catch {
     return null;
   }
@@ -757,9 +883,9 @@ export function detectPriceFromText(text: string, resolve?: TokenResolver): Dete
 export function writtenCurrencyCounts(text: string): Map<string, number> {
   const counts = new Map<string, number>();
   if (!DIGIT_REGEX.test(text)) return counts;
-  for (const match of text.matchAll(GLOBAL_PRICE_REGEX)) {
-    const parsed = parseMatch(match, match.index ?? 0, undefined, undefined);
-    if (!parsed || (parsed.family && !parsed.written)) continue;
+  for (const match of text.matchAll(fiatRegex())) {
+    const parsed = parseMatch(match, {});
+    if (typeof parsed === 'number' || (parsed.family && !parsed.written)) continue;
     const code = parsed.price.currencyCode;
     counts.set(code, (counts.get(code) ?? 0) + 1);
   }
@@ -768,5 +894,5 @@ export function writtenCurrencyCounts(text: string): Map<string, number> {
 
 /** Exposed for tests: the exact text a detector run would match. */
 export function detectAllFromText(text: string, resolve?: TokenResolver): DetectedPrice[] {
-  return tryRegexDetectionAll(text, 'full', resolve);
+  return readAll(text, { textSource: 'full', resolve });
 }

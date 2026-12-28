@@ -1,7 +1,7 @@
 /**
  * The content script cannot open the options page or force a rate refresh on
- * its own, since both live in the background. Two message types, both fire-and-
- * forget, both safe to fail silently when the worker is asleep.
+ * its own, since both live in the background. Every message here is safe to
+ * lose: the caller gets `null` and carries on without the answer.
  */
 export const MESSAGE = {
   OPEN_OPTIONS: 'openOptions',
@@ -13,7 +13,15 @@ export const MESSAGE = {
    * did not happen or a failure that did not either.
    */
   REFRESH_CRYPTO: 'refreshCryptoRates',
+  /**
+   * The artwork for the rows a tooltip is about to show. The whole set is
+   * 50 kB, and a content script is parsed again in every page and every frame.
+   */
+  FLAGS: 'flags',
 } as const;
+
+/** Country code to data URI. A missing one has no artwork. */
+export type FlagImages = Record<string, string>;
 
 export type MessageType = (typeof MESSAGE)[keyof typeof MESSAGE];
 
@@ -28,10 +36,10 @@ export interface RefreshResult {
   skipped?: boolean;
 }
 
-export function send<T = unknown>(type: MessageType): Promise<T | null> {
+export function send<T = unknown>(type: MessageType, payload?: object): Promise<T | null> {
   return new Promise((resolve) => {
     try {
-      chrome.runtime.sendMessage({ type }, (response) => {
+      chrome.runtime.sendMessage({ ...payload, type }, (response) => {
         // Reading lastError is what suppresses the "unchecked runtime.lastError"
         // console noise when nothing is listening.
         void chrome.runtime.lastError;

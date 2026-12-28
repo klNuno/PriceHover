@@ -137,3 +137,175 @@ describe('text detection in the DOM', () => {
     expect(detectPricesFromElement(el)).toEqual([]);
   });
 });
+
+describe('cents printed raised, without a separator', () => {
+  const read = (html: string) => {
+    const el = target(html, '#p');
+    return { el, found: detectPricesFromElement(el) };
+  };
+
+  test('a superscript is the cents', () => {
+    const { el, found } = read(`<span id="p">$49<sup>99</sup></span>`);
+    expect(found.map((p) => [p.amount, p.currencyCode])).toEqual([[49.99, 'USD']]);
+    // Offsets stay those of textContent: the hitbox is built from them.
+    expect(el.textContent!.slice(found[0].matchStart, found[0].matchEnd)).toBe('$4999');
+  });
+
+  test('with grouping, and the sign inside the superscript', () => {
+    expect(read(`<span id="p">$1,299<sup>00</sup></span>`).found[0].amount).toBe(1299);
+    expect(read(`<span id="p">12<sup>€99</sup></span>`).found[0].amount).toBe(12.99);
+    expect(read(`<span id="p">12<sup>99</sup> €</span>`).found[0].amount).toBe(12.99);
+    expect(read(`<span id="p">12<sup>99€</sup></span>`).found[0].amount).toBe(12.99);
+  });
+
+  test('raised by style rather than by tag', () => {
+    const html = `<div id="p"><span style="font-size:14px">$</span><span style="font-size:32px">49</span>` +
+      `<span style="font-size:14px">97</span></div>`;
+    expect(read(html).found[0].amount).toBe(49.97);
+  });
+
+  test.each([
+    ['20% off', 49], ['24 reviews', 49], ['30 day returns', 49],
+    ['30-day returns', 49], ['24/7 support', 49], ['50+ sold', 49],
+    ['99 each', 49.99], ['99 ea', 49.99],
+    ['99', 49.99], ['99 CAD', 49.99], ['99/mo', 49.99],
+  ])('smaller type behind a price: %s', (small, amount) => {
+    const html = `<div id="p" style="font-size:32px">$49<span style="font-size:14px">${small}</span></div>`;
+    expect(read(html).found[0].amount).toBe(amount);
+  });
+
+  test.each([
+    ['<table><tr><td style="vertical-align:top">Widget</td><td style="vertical-align:top">$12</td><td style="vertical-align:top">49</td></tr></table>', '12 USD'],
+    ['<table><tr><td>12</td>\n<td style="vertical-align:top">49 €</td></tr></table>', '49 EUR'],
+    ['<h3 style="font-size:24px">God of War 2</h3> <p style="font-size:16px">20 €</p>', '20 EUR'],
+    ['<h3 style="font-size:24px">WD-40</h3> <p style="font-size:16px">12,99 €</p>', '12.99 EUR'],
+    ['<b style="font-size:24px">Prix : 49</b><i style="font-size:12px">99 €</i>', '49.99 EUR'],
+  ])('a number beside a price is not its cents: %s', (html, expected) => {
+    const { found } = read(`<div id="p" style="font-size:32px">${html}</div>`);
+    expect(found.map((p) => `${p.amount} ${p.currencyCode}`)).toEqual([expected]);
+  });
+
+  test('offsets after a raised price still point at the next one', () => {
+    const { el, found } = read(`<div id="p">$49<sup>99</sup> or $12<sup>50</sup></div>`);
+    expect(found.map((p) => p.amount)).toEqual([49.99, 12.5]);
+    expect(el.textContent!.slice(found[1].matchStart, found[1].matchEnd)).toBe('$1250');
+  });
+
+  test('a footnote mark is not a digit of the price', () => {
+    expect(read(`<span id="p">$49<sup>1</sup></span>`).found[0].amount).toBe(49);
+  });
+
+  test('digits of the same size are one number', () => {
+    expect(read(`<span id="p"><span>¥12</span><span>99</span></span>`).found[0].amount).toBe(1299);
+  });
+
+  test('in a long paragraph the raised cents are still read', () => {
+    const { found } = read(`<p id="p">${'word '.repeat(40)}<b>only</b> $49<sup>99</sup> today</p>`);
+    expect(found.map((p) => p.amount)).toEqual([49.99]);
+  });
+});
+
+describe('data-currency alone', () => {
+  test('says which dollar the printed price is in, and prices nothing itself', () => {
+    const card = '<div data-currency="CAD"><h3 id="title">Desk lamp</h3><b id="price">$79.00</b><i id="euro">79 €</i></div>';
+    const read = (selector: string) => detectPricesFromElement(target(card, selector)).map((p) => [p.amount, p.currencyCode]);
+    expect(read('#price')).toEqual([[79, 'CAD']]);
+    expect(read('#euro')).toEqual([[79, 'EUR']]);
+    expect(read('#title')).toEqual([]);
+  });
+});
+
+describe('data-price on a card that prints its own price', () => {
+  const card =
+    `<div id="card" data-price="7900" data-currency="USD"><h3 id="title">Desk lamp</h3><b id="price">$79.00</b></div>`;
+
+  test('the printed price wins over the attribute', () => {
+    const found = detectPricesFromElement(target(card, '#price'));
+    expect(found.map((p) => [p.amount, p.matchedText])).toEqual([[79, '$79.00']]);
+  });
+
+  test('the title of the card is not a price', () => {
+    expect(detectPricesFromElement(target(card, '#title'))).toEqual([]);
+  });
+});
+
+describe('inside code', () => {
+  test('$1 is a capture group, not a dollar', () => {
+    expect(detectPricesFromElement(target(`<code id="p">s/(a)/$1/ and $20</code>`, '#p'))).toEqual([]);
+    expect(detectPricesFromElement(target(`<pre><span id="p">print $12</span></pre>`, '#p'))).toEqual([]);
+  });
+
+  test('an amount printed like money still reads', () => {
+    const el = target(`<code id="p">total: $1,299.00</code>`, '#p');
+    expect(detectPricesFromElement(el).map((p) => p.amount)).toEqual([1299]);
+  });
+});
+
+describe('inline badges', () => {
+  test('the extension never reads its own conversion as a price', () => {
+    const el = target(`<div id="p">$49.99<span data-pricehover="1">(€47.00)</span></div>`, '#p');
+    const found = detectPricesFromElement(el);
+    expect(found.map((p) => p.currencyCode)).toEqual(['USD']);
+  });
+});
+
+describe('texts that touch in the source and not on screen', () => {
+  const read = (html: string): string[] => {
+    document.body.innerHTML = `<div id="x">${html}</div>`;
+    return detectPricesFromElement(document.getElementById('x')!).map((p) => `${p.amount} ${p.currencyCode}`);
+  };
+
+  test.each([
+    ['<div>$49.99</div><div>$39.99</div>', ['49.99 USD', '39.99 USD']],
+    ['<span>$59.99</span><span style="margin-left:8px">$49.99</span>', ['59.99 USD', '49.99 USD']],
+    ['<s>59,99 €</s><b>49,99 €</b>', ['59.99 EUR', '49.99 EUR']],
+    ['<s>59 kr</s><b>49 kr</b>', ['59 SEK', '49 SEK']],
+    ['<div>$49</div><div>120 reviews</div>', ['49 USD']],
+    ['<div>$49</div><div>12</div>', ['49 USD']],
+    ['<div>10</div><div>€25</div>', ['25 EUR']],
+    ['<h3>Desk lamp</h3><b>$79.00</b>', ['79 USD']],
+    ['<b>Mug</b><b>79,00 €</b>', ['79 EUR']],
+    ['<b>$79.00</b><h3>Desk lamp</h3>', ['79 USD']],
+    ['<b>79 kr</b><b>Stol</b>', ['79 SEK']],
+    ['<button>S</button><b>$49</b>', ['49 USD']],
+    ['<h3>Nintendo Switch 2</h3><p>469,99 €</p>', ['469.99 EUR']],
+    ['<h3>Nintendo Switch 2</h3> <p>469,99 €</p>', ['469.99 EUR']],
+    ['<span>PlayStation 5</span><span>499 €</span>', ['499 EUR']],
+    ['<div>Pack of 12</div><div>9,99 €</div>', ['9.99 EUR']],
+    ['<div>1</div><div>49,00 €</div>', ['49 EUR']],
+    ['<table><tr><td>1</td><td>9 €</td></tr></table>', ['9 EUR']],
+    ['<table><tr><td>CHF</td><td>756</td><td>2</td><td>Swiss franc</td></tr></table>', []],
+    ['<table><tr><td>1985-06-15</td><td>1991-12-31</td><td>ARS</td></tr></table>', []],
+    ['<table><tr><td>CHF</td><td>1299.00</td></tr></table>', ['1299 CHF']],
+    ['<table><tr><td>$</td><td>49</td></tr></table>', ['49 USD']],
+    ['<span>$20</span><h3>T-shirt</h3>', ['20 USD']], ['<b>$20</b><b>T-shirt</b>', ['20 USD']],
+    ['<div>$49</div><button>M</button>', ['49 USD']], ['<b>$49</b><b>S</b>', ['49 USD']],
+    ['<b>$12</b><i>A Game of Thrones</i>', ['12 USD']],
+    ['<div>Size M</div><div>49 €</div>', ['49 EUR']],
+  ])('%s', (html, expected) => {
+    expect(read(html)).toEqual(expected);
+  });
+
+  test.each([
+    ['<span>$</span><span>49.99</span>', ['49.99 USD']],
+    ['<div>$</div><div>49</div>', ['49 USD']],
+    ['<div>49,99</div><div>€</div>', ['49.99 EUR']],
+    ['<b>49</b><i>,99 €</i>', ['49.99 EUR']],
+    ['<span>49€</span><span>99</span>', ['49.99 EUR']],
+    ['<b>US</b><b>$49</b>', ['49 USD']], ['<b>CA</b><b>$49</b>', ['49 CAD']],
+    ['<b>3</b><b>million euros</b>', ['3000000 EUR']], ['<b>5 000</b><b>F CFA</b>', ['5000 XOF']],
+    ['<b>$49</b><i>M</i>', ['49000000 USD']], ['<div>150.000</div><div>đ</div>', ['150000 VND']],
+    ['<b>49</b><b>dollars</b>', ['49 USD']], ['<b>12</b><b>€99</b>', ['12.99 EUR']],
+    // One box a digit: a price that rolls into place.
+    ['<div>$</div><div>1</div><div>4</div><div>9</div>', ['149 USD']],
+    ['$<b>1</b>,<b>299</b>', ['1299 USD']],
+  ])('keeps one price in several elements: %s', (html, expected) => {
+    expect(read(html)).toEqual(expected);
+  });
+
+  test('offsets stay those of the page', () => {
+    document.body.innerHTML = '<div id="x"><div>$49.99</div><div>$39.99</div></div>';
+    const [, second] = detectPricesFromElement(document.getElementById('x')!);
+    expect([second!.matchStart, second!.matchEnd]).toEqual([6, 12]);
+  });
+});

@@ -1,6 +1,7 @@
 import { CRYPTO_ASSETS, isCryptoCode } from './crypto';
 import { CURRENCIES, CURRENCY_BY_CODE } from './currencies';
-import { detectPriceFromText, normalizeAmount } from './detector';
+import { detectPriceFromText, normalizeAmount, scaledAmount } from './detector';
+import { isScaleWord, scaleFactor, SYMBOL_BY_TOKEN } from './tokens';
 import type { DetectedPrice } from './types';
 
 /**
@@ -83,25 +84,81 @@ export interface ParsedQuery {
   filter: string;
 }
 
-const NUMERIC_TOKEN = /^[\d,.']+$/;
+/** What stands between two currencies: `100 usd to eur`, `100 usd → eur`. */
+const ARROWS = /->|=>|[→⇒=>]/g;
+const CONNECTORS = new Set([
+  '=', 'to', 'in', 'into', 'as', 'en', 'vers', 'à', 'a', 'al', 'em', 'para', 'nach', 'zu', 'auf',
+  'に', 'を', '到', '换', '换成', '兑', '兑换',
+]);
+
+/** `100usd` and `€20` are two things to read, whatever the spacing. */
+const PIECE = /\d[\d.,'’]*|[^\d\s]+/gu;
+
+const SINGULAR = (word: string): string => word.toLowerCase().replace(/s$/, '');
+
+/** `canadian dollars` is one currency said in two words, not CAD into USD. */
+function describes(word: string, code: string): boolean {
+  const name = CURRENCY_BY_CODE.get(code)?.name.toLowerCase().split(/\s+/) ?? [];
+  return name.some((part) => SINGULAR(part) === SINGULAR(word));
+}
+
+interface Request {
+  amount: string;
+  scale: string;
+  /** Currencies in the order they were typed. */
+  codes: string[];
+  /** A connector came before any currency: `100 to usd` starts from the base. */
+  fromBase: boolean;
+}
+
+/** Reads the query as an amount and one or two currencies, or gives up on it. */
+function readRequest(query: string, crypto?: boolean): Request | null {
+  const out: Request = { amount: '', scale: '', codes: [], fromBase: false };
+  let last: 'amount' | 'scale' | 'word' | 'connector' | null = null;
+
+  for (const piece of query.replace(ARROWS, ' = ').match(PIECE) ?? []) {
+    if (/^\d/.test(piece)) {
+      // `1 234,56` is one amount; a second number after a word is something else.
+      if (out.amount && last !== 'amount') return null;
+      out.amount += piece;
+      last = 'amount';
+      continue;
+    }
+    if (last === 'amount' && !out.scale && isScaleWord(piece)) {
+      out.scale = piece;
+      last = 'scale';
+      continue;
+    }
+    if (CONNECTORS.has(piece.toLowerCase())) {
+      if (!out.codes.length) out.fromBase = true;
+      last = 'connector';
+      continue;
+    }
+    const previous = out.codes.at(-1);
+    if (last === 'word' && previous && describes(piece, previous)) continue;
+    const symbol = SYMBOL_BY_TOKEN.get(piece)?.code;
+    const code = resolveCurrencyCode(piece, crypto) ??
+      (symbol && (crypto || !isCryptoCode(symbol)) ? symbol : null);
+    if (!code) {
+      if (GENERIC_WORDS.has(piece.toLowerCase())) continue;
+      return null;
+    }
+    out.codes.push(code);
+    last = 'word';
+  }
+  return out.amount && out.codes.length <= 2 ? out : null;
+}
 
 /**
- * `20 chf` and `chf 20` mean the same thing, and the amount may itself contain
- * spaces ("1 234,56 eur"), so the amount is rebuilt from every numeric token
- * before the detector, which only reads one shape, is asked about it.
+ * The page detector is not asked. Its rules tell a price from a postcode or a
+ * petrol (`ETH 8092`, `RON 95`), and neither question arises when the user
+ * typed the code in a converter.
  */
-function detectAmount(amountTokens: string[], code: string): DetectedPrice | null {
-  const amount = amountTokens.join('').replace(/'/g, '');
-  if (!amount) return null;
-  // Crypto skips the page detector on purpose. Its rules are about telling a
-  // price from a postcode (`ETH 8092`) and it believes nine tickers of the
-  // twenty-four; neither question arises when the user typed the code.
-  if (isCryptoCode(code)) {
-    if (!/^[\d,.]+$/.test(amount)) return null;
-    const value = normalizeAmount(amount, code);
-    return Number.isFinite(value) && value > 0 ? { amount: value, currencyCode: code } : null;
-  }
-  return detectPriceFromText(`${amount} ${code}`) ?? detectPriceFromText(`${code} ${amount}`);
+function readAmount({ amount, scale }: Request, code: string): DetectedPrice | null {
+  const factor = scale ? scaleFactor(scale, code) : null;
+  if (scale && !factor) return null;
+  const value = factor ? scaledAmount(amount, code, scale, factor) : normalizeAmount(amount, code);
+  return Number.isFinite(value) && value > 0 && value < 1e15 ? { amount: value, currencyCode: code } : null;
 }
 
 export interface QueryOptions {
@@ -113,31 +170,20 @@ export function parseQuery(raw: string, baseCurrency?: string, options: QueryOpt
   const query = raw.trim();
   if (!query) return { price: null, targetCode: null, filter: '' };
 
-  const tokens = query.split(/\s+/).filter(Boolean);
-  const numbers = tokens.filter((token) => NUMERIC_TOKEN.test(token) && /\d/.test(token));
-  const words = tokens.filter((token) => !NUMERIC_TOKEN.test(token));
-
-  if (numbers.length && numbers.length + words.length === tokens.length && words.length <= 2) {
-    const codes = words.map((word) => resolveCurrencyCode(word, options.crypto));
-
-    if (words.length === 0 && baseCurrency) {
-      // A bare number means "this many of my own currency", the most common
-      // thing anyone types into a converter, and it used to filter the list to
-      // nothing at all.
-      const price = detectAmount(numbers, baseCurrency);
-      if (price) return { price, targetCode: null, filter: '' };
-    }
-
-    if (codes.length && codes.every(Boolean)) {
-      const [source, target] = codes as string[];
-      const price = detectAmount(numbers, source);
-      // "20 chf swiss" names the same currency twice, which is a source with no
-      // destination rather than a conversion.
-      if (price) return { price, targetCode: target && target !== source ? target : null, filter: '' };
-    }
+  const request = readRequest(query, options.crypto);
+  if (request) {
+    // A bare number means "this many of my own currency", the most common
+    // thing anyone types into a converter, and it used to filter the list to
+    // nothing at all.
+    const own = !request.codes.length || (request.fromBase && request.codes.length === 1);
+    const [source, target] = own ? [baseCurrency, request.codes[0]] : request.codes;
+    const price = source ? readAmount(request, source) : null;
+    // "20 chf swiss" names the same currency twice, which is a source with no
+    // destination rather than a conversion.
+    if (price) return { price, targetCode: target && target !== source ? target : null, filter: '' };
   }
 
-  // Symbols are attached to their digits, so they never split into words.
+  // A range, or a price pasted with the words around it.
   const direct = detectPriceFromText(query);
   if (direct) return { price: direct, targetCode: null, filter: '' };
 

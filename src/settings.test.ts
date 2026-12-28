@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
   DEFAULT_SETTINGS, currencyForLanguages, defaultSettings, displayCurrencies, firstRunSettings, isActiveOn, isLockableCode, isSiteDisabled,
-  lockedCurrency, migrateLegacy, normalizeHostname, parseHostnameInput, parseSettings, readSettings, updateSettings, wantsCrypto,
+  lockedCurrency, migrateLegacy, normalizeHostname, parseBankFee, parseHostnameInput, parseSettings, readSettings, updateSettings, wantsCrypto,
 } from './settings';
 import { STORAGE } from './types';
 
@@ -313,6 +313,19 @@ describe('updateSettings', () => {
   });
 });
 
+describe('the bank fee', () => {
+  test.each([
+    ['2.5', 2.5], ['2,5', 2.5], ['3 %', 3], [' 1.234 ', 1.23], [0, 0], [10, 10],
+    ['', null], ['abc', null], ['-1', null], [11, null], [NaN, null], [null, null], [[2], null],
+  ])('%p reads as %p', (raw, fee) => expect(parseBankFee(raw)).toBe(fee as number));
+
+  test('a stored value nobody could have typed falls back to none', () => {
+    expect(parseSettings({ bankFeePercent: 250 }).bankFeePercent).toBe(0);
+    expect(parseSettings({ bankFeePercent: 1.5 }).bankFeePercent).toBe(1.5);
+    expect(parseSettings({}).bankFeePercent).toBe(0);
+  });
+});
+
 describe('first run', () => {
   test.each([
     [['en-US', 'en'], 'USD', ['EUR', 'GBP']],
@@ -339,7 +352,11 @@ describe('first run', () => {
   });
 
   test('a region with no listed currency is skipped', () => {
-    expect(currencyForLanguages(['es-AR', 'es-ES'])).toBe('EUR');
+    expect(currencyForLanguages(['ko-KP', 'es-ES'])).toBe('EUR');
+  });
+
+  test('the first region wins over the ones behind it', () => {
+    expect(currencyForLanguages(['es-AR', 'es-ES'])).toBe('ARS');
   });
 
   test('the first run is a valid settings object', () => {

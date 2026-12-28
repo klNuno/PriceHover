@@ -39,6 +39,7 @@ jobs:
       - name: Check generated locales are up to date
         run: |
           bun run locales
+          git add --intent-to-add public/_locales # or a new file would not show
           git diff --exit-code public/_locales
 
       - name: Typecheck

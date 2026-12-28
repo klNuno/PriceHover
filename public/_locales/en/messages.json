@@ -80,11 +80,8 @@
   "timeDays": {
     "message": "$1 d ago"
   },
-  "tooltipNoCurrencies": {
-    "message": "No currencies chosen"
-  },
-  "tooltipChooseCurrencies": {
-    "message": "Open settings"
+  "tooltipFee": {
+    "message": "$1 includes your $2 bank fee"
   },
   "tooltipInferred": {
     "message": "Currency read from the site, not from the price"
@@ -149,6 +146,15 @@
   "roundingInteger": {
     "message": "Whole numbers"
   },
+  "bankFee": {
+    "message": "Bank fee"
+  },
+  "feeCounted": {
+    "message": "Your $1 bank fee is counted"
+  },
+  "bankFeeHelp": {
+    "message": "What your card adds to a payment in another currency, from 0 to 10%. Counted in every amount converted to or from your own currency."
+  },
   "inlineMode": {
     "message": "Rewrite prices in the page"
   },
@@ -168,7 +174,7 @@
     "message": "Mine only"
   },
   "pageContext": {
-    "message": "Read $$, kr and ¥ from the site"
+    "message": "Read $$, kr, ¥ and Rs from the site"
   },
   "pageContextHelp": {
     "message": "On .ca, $$ is Canadian. A table row or a page that names its currency (CNY, CAD) is believed, and the page is remembered for the site. Off, only your locks apply."
@@ -213,7 +219,10 @@
     "message": "Lock the currency"
   },
   "siteLockCurrency": {
-    "message": "Currency for $$, kr or ¥"
+    "message": "Currency for $$, kr, ¥ or Rs"
+  },
+  "siteLockAuto": {
+    "message": "Automatic"
   },
   "lockedSites": {
     "message": "Locked currencies"
@@ -258,7 +267,10 @@
     "message": "PriceHover is ready"
   },
   "welcomeBody": {
-    "message": "Pick your currency, then hover a price."
+    "message": "Pick your currency, then try it on the price below. Tabs that were already open need a reload before PriceHover works in them."
+  },
+  "welcomeTry": {
+    "message": "Hover this price"
   },
   "welcomeDismiss": {
     "message": "Got it"

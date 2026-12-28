@@ -69,10 +69,26 @@ describe('makeTokenResolver', () => {
     expect(resolve('€', 'EUR')).toBe('EUR');
   });
 
-  test('an unsupported currency leaves the default alone', () => {
-    // Argentina is a market ccTLD but ARS is not in the currency table.
-    const resolve = makeTokenResolver('mercadolibre.com.ar', 'es');
+  test('a country the tables do not list leaves the default alone', () => {
+    // Jamaica has a dollar of its own and is not among the regions.
+    const resolve = makeTokenResolver('shop.example.com', 'en-JM');
     expect(resolve?.('$', 'USD') ?? 'USD').toBe('USD');
+  });
+
+  test('Argentina and Colombia write their pesos with a bare $', () => {
+    expect(makeTokenResolver('mercadolibre.com.ar', 'es')!('$', 'USD')).toBe('ARS');
+    expect(makeTokenResolver('mercadolibre.com.co', 'es')!('$', 'USD')).toBe('COP');
+    // `.co` alone is a short `.com`, sold worldwide.
+    expect(makeTokenResolver('startup.co', 'en')).toBeNull();
+  });
+
+  test('home is the currency of the page, when its code is also a word', () => {
+    expect(makeTokenResolver('emag.ro', '')!.home).toBe('RON');
+    expect(makeTokenResolver('example.com', 'sq')!.home).toBe('ALL');
+    expect(makeTokenResolver('shop.ma', 'fr')!.home).toBe('MAD');
+    // Sold for its letters, so the language has to say it.
+    expect(makeTokenResolver('last.am', 'en')).toBeNull();
+    expect(makeTokenResolver('emag.ro', '', { usePage: false })).toBeNull();
   });
 });
 
@@ -80,7 +96,8 @@ describe('makeTokenResolver layers', () => {
   test('the lock beats the domain', () => {
     const resolve = makeTokenResolver('amazon.ca', 'en', { locked: 'AUD' })!;
     expect(resolve('$', 'USD')).toBe('AUD');
-    expect([...resolve.locked!]).toEqual(['$']);
+    expect(resolve.locked!.has('$')).toBe(true);
+    expect(resolve.locked!.has('kr')).toBe(false);
   });
 
   test('the lock holds with page context switched off, and nothing else does', () => {
@@ -115,7 +132,7 @@ describe('makeTokenResolver layers', () => {
     expect(resolve.locked!.size).toBe(0);
   });
 
-  test('a lock outside the three families is ignored', () => {
+  test('a lock outside the families is ignored', () => {
     expect(makeTokenResolver('example.com', 'en', { locked: 'EUR' })).toBeNull();
   });
 });

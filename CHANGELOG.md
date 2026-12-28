@@ -1,5 +1,65 @@
 # Changelog
 
+## 2.3.0
+
+### Amounts that were read wrong
+
+- `CHF 1'299.00` was read as 1 franc. Apostrophes group thousands now, straight
+  or curly.
+- `$49` with a small raised `99` was read as $4,999. Cents in a superscript or
+  in smaller type are cents, and so is `49€99`.
+- `$3 million` was read as $3, and `$1.5M` or `$10k` not at all. Scales are read
+  in the main languages those currencies are used in, from `mld` and `milliards`
+  to `億` and `조`.
+- `data-price="4999"` on a tag that prints `$49.99` was believed. The price on
+  screen decides, and an attribute on a whole product card no longer opens a
+  tooltip on its title.
+- `echo "$1"` in a code sample is not a dollar.
+- Two prices that touch in the page's source, `$59.99` struck out beside
+  `$49.99`, showed nothing at all. Each is read on its own, and `$49` beside
+  `120 reviews` is no longer $49,120, nor `Switch 2` above `469,99 €` €2,469.99.
+
+### 152 currencies instead of 44
+
+Every currency the rate provider publishes and somebody prints: the Romanian
+leu, the Egyptian pound, the Moroccan dirham, the Pakistani rupee and the rest,
+with their local spellings. `Rs 499` and `49,- €` are read too. `Rs` joins `$`,
+`kr` and `¥` among the symbols a site gives its meaning to, and can be locked.
+Names are in your browser's language.
+
+### A tooltip where there was none
+
+- Over an inline badge, in *Mine only* included, where hovering was the only way
+  to see the original price.
+- Inside modal dialogs, and in the right place on pages that move their `body`.
+- In embedded frames and in web components.
+- From the keyboard: the focus on a link or a button that holds a price opens
+  it.
+- Escape closes it, and so does dropping the selection that opened it. It
+  follows the price when the page scrolls.
+
+### New
+
+- **Bank fee**, in the settings: what your card adds to a foreign payment, from
+  0 to 10%, counted in the amounts shown in your own currency. The tooltip says
+  when it is.
+- **Lock a site's currency from the popup**, without typing its address in the
+  settings.
+- **The popup reads requests**: `20 euros to yen`, `100 usd in eur`, `1.5k usd`.
+- **The welcome page has a price to try**, and says that tabs already open need
+  a reload.
+
+### Lighter
+
+The script on every page went from 100 kB to 68 kB, and no longer carries a UI
+framework. Hovering a text with 8,000 prices in it froze the page for five
+seconds, and now for about one; at 1,000 nothing is felt.
+
+### Credits
+
+The popup and the settings page name Exchange Rate API, and CoinGecko once
+crypto is on, as both providers ask.
+
 ## 2.2.1
 
 ### A fresh install showed nothing on amazon.com or amazon.co.uk

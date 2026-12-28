@@ -16,7 +16,8 @@ import { CURRENCIES, flagToCountryCode } from '../src/currencies';
 // and roughly a quarter the bytes of the equivalent PNG.
 const SIZE = 'w40';
 
-const codes = [...new Set(CURRENCIES.map((c) => flagToCountryCode(c.flag)))].sort();
+// A currency several countries share has no flag of its own.
+const codes = [...new Set(CURRENCIES.map((c) => flagToCountryCode(c.flag)))].filter(Boolean).sort();
 const entries: string[] = [];
 let total = 0;
 

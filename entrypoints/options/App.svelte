@@ -1,7 +1,10 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
+  import { CRYPTO_CREDIT, RATES_CREDIT } from '../../src/attribution';
   import { CRYPTO_ASSETS } from '../../src/crypto';
-  import { ASSET_BY_CODE, CURRENCIES, CURRENCY_BY_CODE, flagToCountryCode } from '../../src/currencies';
+  import {
+    ASSET_BY_CODE, CURRENCIES, CURRENCY_BY_CODE, currencyName, flagToCountryCode,
+  } from '../../src/currencies';
   import { FAMILIES, FAMILY_CODES, familyOfCode } from '../../src/families';
   import type { FamilyChoice } from '../../src/families';
   import { flagImage } from '../../src/flags';
@@ -14,14 +17,16 @@
   import { MESSAGE, send } from '../../src/messages';
   import type { RefreshResult } from '../../src/messages';
   import {
-    HOVER_DELAY_CHOICES, defaultSettings, parseHostnameInput, readSettings, updateSettings,
-    watchSettings,
+    HOVER_DELAY_CHOICES, defaultSettings, parseBankFee, parseHostnameInput, readSettings,
+    updateSettings, watchSettings,
   } from '../../src/settings';
   import type { InlineStyle, Rounding, Settings, SettingsPatch } from '../../src/settings';
   import { forgetAllSiteHints, forgetSiteHint, parseSiteHints, readSiteHints } from '../../src/site-hints';
   import type { SiteHints } from '../../src/site-hints';
   import { formatAgo } from '../../src/time';
   import { CRYPTO_STALE_AFTER_MS, STALE_AFTER_MS, STORAGE } from '../../src/types';
+  import type { Currency } from '../../src/types';
+  import TryPrice from './TryPrice.svelte';
 
   let settings = $state<Settings>(defaultSettings());
   /**
@@ -205,6 +210,13 @@
     );
   }
 
+  function setBankFee(input: HTMLInputElement): void {
+    const fee = parseBankFee(input.value.trim() || '0');
+    const restore = (): void => { input.value = feeText(settings.bankFeePercent); };
+    if (fee === null || fee === settings.bankFeePercent) { restore(); return; }
+    void update({ bankFeePercent: fee }, restore);
+  }
+
   function toggle(key: 'enabled' | 'inlineMode' | 'usePageContext', box: HTMLInputElement): void {
     void update({ [key]: box.checked }, () => { box.checked = settings[key]; });
   }
@@ -380,6 +392,11 @@
     select(next);
   }
 
+  const locale = uiLocale();
+  const nameOf = (currency: Currency): string => currencyName(currency, locale);
+  const feeText = (fee: number): string =>
+    new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(fee);
+
   const targetCurrencies = $derived(
     settings.targetCurrencies
       .map((code) => ASSET_BY_CODE.get(code))
@@ -398,7 +415,8 @@
     return pool.filter(
       (c) =>
         !chosen.has(c.code) &&
-        (!filter || c.code.toLowerCase().includes(filter) || c.name.toLowerCase().includes(filter))
+        (!filter || c.code.toLowerCase().includes(filter) || c.name.toLowerCase().includes(filter) ||
+          nameOf(c).toLowerCase().includes(filter))
     );
   });
 
@@ -463,6 +481,7 @@
       <div>
         <strong>{t('welcomeTitle')}</strong>
         <p>{t('welcomeBody')}</p>
+        <TryPrice {settings} {ratesTimestamp} />
       </div>
       <button class="primary" type="button" onclick={dismissWelcome}>{t('welcomeDismiss')}</button>
     </div>
@@ -495,7 +514,7 @@
           {/if}
           <select id="base" value={settings.baseCurrency} onchange={(e) => setBase(e.currentTarget)}>
             {#each CURRENCIES as currency (currency.code)}
-              <option value={currency.code}>{currency.code} · {currency.name}</option>
+              <option value={currency.code}>{currency.code} · {nameOf(currency)}</option>
             {/each}
           </select>
         </div>
@@ -514,7 +533,7 @@
                 <span class="flag-fb">{currency.flag}</span>
               {/if}
               <span class="code">{currency.code}</span>
-              <span class="name">{currency.name}</span>
+              <span class="name">{nameOf(currency)}</span>
               <button
                 class="icon" type="button"
                 title={t('moveUp')} aria-label={`${t('moveUp')}: ${currency.code}`}
@@ -555,7 +574,7 @@
                   <span class="flag-fb">{currency.flag}</span>
                 {/if}
                 <span class="code">{currency.code}</span>
-                <span class="name">{currency.name}</span>
+                <span class="name">{nameOf(currency)}</span>
                 <span class="plus" aria-hidden="true">+</span>
               </button>
             </li>
@@ -629,7 +648,7 @@
             <button
               type="button"
               role="radio"
-              class:on={siteMode === mode}
+              class={{ on: siteMode === mode }}
               aria-checked={siteMode === mode}
               tabindex={siteMode === mode ? 0 : -1}
               onclick={() => (siteMode = mode)}
@@ -643,7 +662,7 @@
             {#each FAMILIES as family (family)}
               <optgroup label={family}>
                 {#each FAMILY_CODES[family] as code (code)}
-                  <option value={code}>{family} = {code} · {CURRENCY_BY_CODE.get(code)?.name ?? code}</option>
+                  <option value={code}>{family} = {code} · {nameOf(CURRENCY_BY_CODE.get(code)!)}</option>
                 {/each}
               </optgroup>
             {/each}
@@ -694,7 +713,7 @@
             <button
               type="button"
               role="radio"
-              class:on={settings.hoverDelayMs === choice}
+              class={{ on: settings.hoverDelayMs === choice }}
               aria-checked={settings.hoverDelayMs === choice}
               tabindex={index === delayIndex ? 0 : -1}
               onclick={() => update({ hoverDelayMs: choice })}
@@ -713,7 +732,7 @@
             <button
               type="button"
               role="radio"
-              class:on={settings.rounding === mode}
+              class={{ on: settings.rounding === mode }}
               aria-checked={settings.rounding === mode}
               tabindex={index === roundingIndex ? 0 : -1}
               onclick={() => update({ rounding: mode })}
@@ -723,6 +742,20 @@
           {/each}
         </div>
         <p class="sample">{roundingSample[settings.rounding]}</p>
+      </div>
+
+      <div class="field">
+        <label for="bank-fee">{t('bankFee')}</label>
+        <p class="help" id="bank-fee-help">{t('bankFeeHelp')}</p>
+        <div class="fee">
+          <input
+            id="bank-fee" type="text" inputmode="decimal" autocomplete="off"
+            aria-describedby="bank-fee-help"
+            value={feeText(settings.bankFeePercent)}
+            onchange={(e) => setBankFee(e.currentTarget)}
+          />
+          <span aria-hidden="true">%</span>
+        </div>
       </div>
 
       <label class="switch">
@@ -740,7 +773,7 @@
               <button
                 type="button"
                 role="radio"
-                class:on={settings.inlineStyle === style}
+                class={{ on: settings.inlineStyle === style }}
                 aria-checked={settings.inlineStyle === style}
                 tabindex={index === inlineStyleIndex ? 0 : -1}
                 onclick={() => update({ inlineStyle: style })}
@@ -763,7 +796,7 @@
     <section>
       <h2>{t('sectionAbout')}</h2>
       <div class="rates-row">
-        <span class:warn={stale}>{ratesLabel}</span>
+        <span class={{ warn: stale }}>{ratesLabel}</span>
         <button type="button" onclick={refresh} disabled={refreshing}>
           {refreshing ? t('refreshing') : t('refresh')}
         </button>
@@ -773,12 +806,18 @@
            which then reports the crypto host as down when the fiat one is. -->
       {#if cryptoUsable}
         <div class="rates-row">
-          <span class:warn={cryptoStale}>{cryptoLabel}</span>
+          <span class={{ warn: cryptoStale }}>{cryptoLabel}</span>
           <button type="button" onclick={refreshCrypto} disabled={cryptoRefreshing}>
             {cryptoRefreshing ? t('refreshing') : t('refresh')}
           </button>
         </div>
       {/if}
+      <p class="credits">
+        <a href={RATES_CREDIT.url} target="_blank" rel="noreferrer">{RATES_CREDIT.text}</a>
+        {#if cryptoUsable}
+          <a href={CRYPTO_CREDIT.url} target="_blank" rel="noreferrer">{CRYPTO_CREDIT.text}</a>
+        {/if}
+      </p>
       <p class="help">{t('privacyNote')}</p>
       <p>
         <a href="https://klnuno.github.io/PriceHover/PRIVACY" target="_blank" rel="noreferrer">
@@ -1029,6 +1068,11 @@
     background: var(--surface); color: var(--fg);
     border-color: var(--border); box-shadow: var(--shadow-sm);
   }
+
+  .fee { display: flex; align-items: center; gap: 8px; color: var(--fg2); font-size: 13px; }
+  .fee input[type='text'] { flex: none; width: 76px; text-align: right; font-variant-numeric: tabular-nums; }
+
+  .credits { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 10px; }
 
   .sample {
     margin-top: 10px; padding: 8px 11px;

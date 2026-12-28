@@ -6,7 +6,7 @@
   <a href="./LICENSE"><img src="https://img.shields.io/github/license/klNuno/PriceHover" alt="License" /></a>
   <a href="https://github.com/klNuno/PriceHover/stargazers"><img src="https://img.shields.io/github/stars/klNuno/PriceHover" alt="Stars" /></a>
   <a href="#install"><img src="https://img.shields.io/badge/browser-Chrome%20%7C%20Firefox-0078D6" alt="Browser" /></a>
-  <a href="https://wxt.dev/"><img src="https://img.shields.io/badge/WXT-0.20-67D75B" alt="WXT" /></a>
+  <a href="https://wxt.dev/"><img src="https://img.shields.io/badge/WXT-0.21-67D75B" alt="WXT" /></a>
   <a href="https://svelte.dev/"><img src="https://img.shields.io/badge/Svelte-5-FF3E00?logo=svelte" alt="Svelte" /></a>
   <a href="https://chromewebstore.google.com/detail/pricehover/mlmaihdejjfkpppbmpnefhfgfhcgpjek"><img src="https://img.shields.io/chrome-web-store/v/mlmaihdejjfkpppbmpnefhfgfhcgpjek?label=Chrome%20Web%20Store" alt="Chrome Web Store" /></a>
   <a href="https://addons.mozilla.org/firefox/addon/pricehover"><img src="https://img.shields.io/amo/v/pricehover?label=Firefox%20Add-ons" alt="Firefox Add-ons" /></a>
@@ -38,18 +38,21 @@ request a day for the rates.
 
 - **Hover or select** a price. Your own currency comes first and is never converted away from. On a fresh install it is guessed from your browser's language (`en-US` is dollars, `fr-FR` euros), ready to change on the settings page that opens.
 - **`$` means what the site means.** `$49` on a `.ca` shop is Canadian, `1 099 kr` on a `.no` shop is Norwegian, `¥` on a `.cn` shop is yuan. A table row that names its currency decides for the prices in it, and a site that names its currency once is remembered for the whole site.
-- **Lock a site's currency** when you know better: `amazon.com` with `$ = CAD`, from the settings page.
+- **Lock a site's currency** when you know better: `amazon.com` with `$ = CAD`, from the popup or the settings page.
 - **Prose stays prose.** `try 100 times` and `error code 500 KD` are not prices. Every ambiguous token has a rejection test behind it.
 - **Japanese shops.** `1,980円`, `500 yen` and `28,133Yen` are yen; `円500` and a `円` inside a word are not.
+- **Prices as shops print them.** `$49` with a small raised `99`, `CHF 1'299.00`, `49,- €`, `$1.5M`, `3,2 Mrd. €`.
+- **Everywhere on the page**: modal dialogs, embedded frames, web components, and the keyboard focus.
 - **Ranges.** `€10 – €20`, `€10-20` and `10-20 kr` convert as one range.
 - **Click a row to copy** the amount. The card's header repeats the page's price with every digit it printed.
 - **Inline mode.** Write your currency beside every price instead of waiting for a hover, or in its place. The page's own text is never edited.
 - **Two switches.** A master one and a per-site pause, both in the popup.
-- **A calculator in the popup.** `20 chf`, `100 eur jpy`, and `0.5 btc` once crypto is on.
+- **A converter in the popup.** `20 chf`, `20 euros to yen`, `1.5k usd`, and `0.5 btc` once crypto is on.
+- **Your bank's fee, if you want it.** Enter what your card adds to a foreign payment, and the amounts in your own currency count it.
 - **Rounding.** `≈€1,235` where `€1,234.56` would pretend to a precision a conversion does not have.
 - **Sub-cent prices stay prices.** A yen is `€0.0061`, not `€0.01`, and never `€0`. Per-unit and prorated prices (`$0.0075`) are read too.
 - **Crypto, if you want it.** 24 assets including BTC, ETH, XMR, USDT, USDC and DOGE. Off by default, one extra host, granted by you and given back when you switch it off.
-- **44 currencies, eight languages.** Flags are bundled, nothing is fetched from a third party.
+- **152 currencies, eight languages.** Flags are bundled, nothing is fetched from a third party.
 
 ## What it reads
 
@@ -65,8 +68,8 @@ request a day for the rates.
 The country comes from the domain, or from the region in `<html lang>` when the
 domain says nothing. Vanity endings (`.co`, `.io`, `.ai`, `.me`, `.tv`, `.to`)
 are ignored, because the country in them means nothing. When the site decided
-and not the price, the card says so. Settings → **Behaviour** → *Read `$`, `kr`
-and `¥` from the site* turns all of this off, except on sites you locked.
+and not the price, the card says so. Settings → **Behaviour** → *Read `$`, `kr`,
+`¥` and `Rs` from the site* turns all of this off, except on sites you locked.
 
 ### One table, eight currencies, three symbols
 
@@ -91,6 +94,8 @@ all of them.
 | `$49.99 CAD` anywhere | 49.99 CAD |
 | `¥ 69` on a row labelled Chinese Yuan | 69 CNY |
 | `₹1,49,900` | 149 900 INR (Indian lakh grouping) |
+| `CHF 1'299.00` | 1 299 CHF |
+| `$3 million`, `12,5 Mrd. €` | 3 000 000 USD, 12 500 000 000 EUR |
 | `KD 12.500` | 12.500 KWD (three decimals, not thousands) |
 | `€10-20` | a range, 10 to 20 EUR |
 | `try 100 times`, `requires PHP 8.2`, `error code 500 KD` | nothing |
@@ -140,12 +145,13 @@ host again.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./screenshots/popup-dark.png" />
-    <img src="./screenshots/popup-light.png" alt="The PriceHover popup twice: converting 250 CHF, then 0.5 BTC, into a list of currencies" width="640" />
+    <img src="./screenshots/popup-light.png" alt="The PriceHover popup twice: converting 250 CHF into a list of currencies, then 20 euros to yen" width="640" />
   </picture>
 </p>
 
-Type `250 chf`, `20 usd jpy`, `0.5 btc` once crypto is on, or a bare number to
-convert from your own currency. The footer says how old the rates are and refreshes them on demand.
+Type `250 chf`, `20 euros to yen`, `0.5 btc` once crypto is on, or a bare number
+to convert from your own currency. Above the search box, pause the current site or
+lock what `$`, `kr`, `¥` or `Rs` means on it. The footer says how old the rates are and refreshes them on demand.
 
 ## Settings
 
@@ -157,7 +163,7 @@ convert from your own currency. The footer says how old the rates are and refres
 </p>
 
 Your own currency, the list to convert into and its order, hover delay,
-rounding, inline mode, paused sites, locked site currencies, and the currencies
+rounding, your bank's fee, inline mode, paused sites, locked site currencies, and the currencies
 read from each site.
 
 ## Privacy
@@ -174,6 +180,12 @@ nothing else. It is off by default, your browser asks before granting it, and
 switching it back off hands the permission back.
 
 Full details in the [privacy policy](PRIVACY.md).
+
+## Rates
+
+[Rates By Exchange Rate API](https://www.exchangerate-api.com), once a day.
+Crypto, when you turn it on: [Powered by CoinGecko API](https://www.coingecko.com/en/api/),
+once an hour. Both are mid-market estimates, not what your bank charges.
 
 ## Install
 
@@ -213,7 +225,8 @@ Firefox, `about:debugging#/runtime/this-firefox` → *Load Temporary Add-on* →
 `.output/firefox-mv3/manifest.json`.
 
 `bun run icons`, `bun run flags` and `bun run locales` regenerate committed
-files and never run at build time. A release is cut by pushing a `vX.Y.Z` tag:
+files and never run at build time. Every push to `main` and every pull request
+runs the locales check, the typecheck, the tests and both builds. A release is cut by pushing a `vX.Y.Z` tag:
 CI refuses a tag that disagrees with `package.json`, checks the locales, runs
 the typecheck and the tests, builds both targets and attaches the zips.
 

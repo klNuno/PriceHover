@@ -1,8 +1,10 @@
 import { convertPrice } from './convert';
 import { detectAllFromText } from './detector';
 import type { TokenResolver } from './locale';
+import { continuesAfter, INLINE_ATTR, numberBefore, raisedAfter } from './text';
+import { bankFee } from './settings';
 import type { Settings } from './settings';
-import type { ExchangeRates } from './types';
+import type { DetectedPrice, ExchangeRates } from './types';
 
 /**
  * Inline mode writes into the page instead of waiting for a hover. That is a
@@ -30,7 +32,7 @@ import type { ExchangeRates } from './types';
  * attribute exactly as it was.
  */
 
-export const INLINE_ATTR = 'data-pricehover';
+export { INLINE_ATTR };
 
 /** Anything outside this namespace is SVG or MathML, where an HTML span renders nothing. */
 const XHTML_NS = 'http://www.w3.org/1999/xhtml';
@@ -70,6 +72,11 @@ interface Annotator {
   scan(root: Node): void;
   refresh(): void;
   destroy(): void;
+  /**
+   * The page's price behind a badge, for the tooltip: a badge is what the
+   * pointer finds, and in `replace` style it is all there is to find.
+   */
+  priceOf(badge: Element): DetectedPrice | undefined;
 }
 
 /** What a collapsed element's text looked like, so its badge can look the same. */
@@ -81,6 +88,9 @@ interface TextType {
 /** A badge a slice decided on, held back until the slice can be placed in one go. */
 interface Pending {
   node: Text;
+  price: DetectedPrice;
+  /** What the badge goes behind: the text, or the raised cents that end it. */
+  after: ChildNode;
   label: string;
   /** Whether the badge stands in for the page's own price rather than following it. */
   collapse: boolean;
@@ -134,14 +144,17 @@ export function createInlineAnnotator(deps: InlineDeps): Annotator {
    */
   const collapsed = new Map<HTMLElement, { el: HTMLElement; previous: string | null }>();
   /**
-   * Text a node held when it was last annotated. A node reaches the queue more
-   * than once (a mutation record and a rescan can both name it) and without
-   * this it would collect a second copy of every badge. Unchanged text means
-   * there is nothing left to do; changed text means the old badges are wrong
-   * and have to come off first.
+   * Text a node held when it was last annotated, raised cents included. A node
+   * reaches the queue more than once (a mutation record and a rescan can both
+   * name it) and without this it would collect a second copy of every badge.
+   * Unchanged text means there is nothing left to do; changed text means the
+   * old badges are wrong and have to come off first.
    */
   let seen = new WeakMap<Text, string>();
   let nodeBadges = new WeakMap<Text, HTMLElement[]>();
+  /** Raised cents, and their element, to the number they were read with: they can go without it. */
+  const numberOf = new WeakMap<Node, Text>();
+  const badgePrices = new WeakMap<Element, DetectedPrice>();
   /**
    * Text nodes to examine, mixed with roots still to be expanded. A root is
    * queued whole and walked later, inside an idle slice, so a single mutation
@@ -171,11 +184,13 @@ export function createInlineAnnotator(deps: InlineDeps): Annotator {
       // `replace` style that badge is the only thing on screen saying what the
       // price is, so the element it hid has to be given its text back.
       for (const node of record.removedNodes) {
+        requeueNumber(node);
         if (node.nodeType !== Node.ELEMENT_NODE) continue;
         const badge = node as HTMLElement;
         if (collapsed.has(badge)) restoreCollapsed(badge);
       }
       if (record.type === 'characterData' && record.target.nodeType === Node.TEXT_NODE) {
+        requeueNumber(record.target);
         enqueue(record.target);
       }
     }
@@ -187,6 +202,11 @@ export function createInlineAnnotator(deps: InlineDeps): Annotator {
     if (root.nodeType !== Node.TEXT_NODE && root.nodeType !== Node.ELEMENT_NODE) return;
     if (queue.length - cursor >= MAX_QUEUE) return;
     queue.push(root);
+  }
+
+  function requeueNumber(cents: Node): void {
+    const number = numberOf.get(cents);
+    if (number) enqueue(number);
   }
 
   function resetQueue(): void {
@@ -256,28 +276,36 @@ export function createInlineAnnotator(deps: InlineDeps): Annotator {
     // The batch counts against the budget too: it is inserted at the end of the
     // slice, and without this a page of prices would overshoot by a whole chunk.
     while (processed < CHUNK && withinBudget() && inserted.size + batch.length < MAX_ANNOTATIONS) {
-      const node = nextText();
-      if (!node) break;
+      const next = nextText();
+      if (!next) break;
       processed++;
-      if (!node.isConnected || isSkipped(node)) continue;
-      if (seen.get(node) === node.data) continue;
-      if (seen.has(node)) removeBadgesFor(node);
-
+      if (!next.isConnected || isSkipped(next)) continue;
+      const node = numberBefore(next) ?? next;
+      if (node !== next && isSkipped(node)) continue;
       const text = node.data;
-      seen.set(node, text);
-      if (text.length > 400 || !/\d/.test(text)) continue;
+      // `$49<sup>99</sup>` is one price whose cents are in the next element.
+      const raised = raisedAfter(node);
+      const read = text + (raised?.text ?? '');
+      if (raised) { numberOf.set(raised.element, node); numberOf.set(raised.cents, node); }
+      if (seen.get(node) === read) continue;
+      if (seen.has(node)) removeBadgesFor(node);
+      seen.set(node, read);
+      if (text.length > 400 || !/\d/.test(text) || continuesAfter(node)) continue;
 
       // Only a price with nothing but blanks behind it can be annotated. Any
       // other one would need the node split in two, and a framework holding the
       // original Text node then writes into the head while the orphaned tail
       // stays on screen, which shows the user its text twice. A missing badge
       // is a smaller loss than a broken page.
-      const price = detectAllFromText(text, deps.resolver(node.parentElement)).find(
-        (p) => p.currencyCode !== base && p.matchEnd !== undefined && !text.slice(p.matchEnd).trim(),
+      const resolve = deps.resolver(node.parentElement);
+      const last = (whole: string): DetectedPrice | undefined => detectAllFromText(whole, resolve).find(
+        (p) => p.currencyCode !== base && p.matchEnd !== undefined && !whole.slice(p.matchEnd).trim(),
       );
+      const withCents = raised && last(read);
+      const price = withCents || last(text);
       if (!price) continue;
 
-      const [converted] = convertPrice(price, rates, [base], settings.rounding);
+      const [converted] = convertPrice(price, rates, [base], settings.rounding, bankFee(settings));
       // A price found and not converted is a rate we do not hold. The caller is
       // the only one that can do anything about it, and it re-runs this pass
       // when it has: crypto is the case that made this necessary.
@@ -285,7 +313,11 @@ export function createInlineAnnotator(deps: InlineDeps): Annotator {
       const label = converted.formattedMax
         ? `${converted.formatted} – ${converted.formattedMax}`
         : converted.formatted;
-      batch.push({ node, label, collapse: replacing && canCollapse(node, text, price.matchStart ?? 0) });
+      batch.push({
+        node, price, label,
+        after: withCents ? raised!.element : node,
+        collapse: replacing && !withCents && canCollapse(node, text, price.matchStart ?? 0),
+      });
     }
 
     place(batch);
@@ -312,7 +344,7 @@ export function createInlineAnnotator(deps: InlineDeps): Annotator {
   function place(batch: Pending[]): void {
     if (!batch.length) return;
 
-    const hosts = batch.map((b) => b.node.parentElement);
+    const hosts = batch.map((b) => b.after.parentElement);
     const before = hosts.map(textHeight);
     const styles = hosts.map((el) => (el ? getComputedStyle(el) : null));
     const type = batch.map((b, i) =>
@@ -326,7 +358,7 @@ export function createInlineAnnotator(deps: InlineDeps): Annotator {
       return (Number.isFinite(line) ? line : parseFloat(s.fontSize) * 1.2) / 2;
     });
 
-    for (const [i, b] of batch.entries()) annotate(b.node, b.label, type[i] ?? null);
+    for (const [i, b] of batch.entries()) annotate(b, type[i] ?? null);
 
     const after = hosts.map(textHeight);
     for (const [i, b] of batch.entries()) {
@@ -388,8 +420,8 @@ export function createInlineAnnotator(deps: InlineDeps): Annotator {
     else entry.el.setAttribute('style', entry.previous);
   }
 
-  function annotate(node: Text, label: string, type: TextType | null): void {
-    const parent = node.parentNode;
+  function annotate({ node, after, price, label }: Pending, type: TextType | null): void {
+    const parent = after.parentNode;
     if (!parent) return;
 
     const badge = document.createElement('span');
@@ -415,8 +447,9 @@ export function createInlineAnnotator(deps: InlineDeps): Annotator {
         'white-space:nowrap;unicode-bidi:isolate;margin-inline-start:0.35em;' +
         'user-select:none;-webkit-user-select:none;';
     badge.textContent = hidden ? label : `(${label})`;
-    parent.insertBefore(badge, node.nextSibling);
+    parent.insertBefore(badge, after.nextSibling);
     inserted.add(badge);
+    badgePrices.set(badge, price);
     if (hidden) collapsed.set(badge, { el: node.parentElement!, previous: hidden.previous });
 
     const owned = nodeBadges.get(node);
@@ -471,5 +504,6 @@ export function createInlineAnnotator(deps: InlineDeps): Annotator {
       resetQueue();
       clear();
     },
+    priceOf: (badge) => badgePrices.get(badge),
   };
 }

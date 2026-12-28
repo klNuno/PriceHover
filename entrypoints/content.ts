@@ -1,7 +1,6 @@
-import { mount, unmount } from 'svelte';
 import { convertPrice } from '../src/convert';
 import { detectPricesFromElement, detectPriceFromText, setCryptoDetection } from '../src/detector';
-import { createInlineAnnotator, INLINE_ATTR } from '../src/inline';
+import { createInlineAnnotator } from '../src/inline';
 import { FAMILIES, familyOfCode } from '../src/families';
 import type { FamilyChoice } from '../src/families';
 import { makeTokenResolver, pageChoice, regionChoice } from '../src/locale';
@@ -13,12 +12,13 @@ import type { RefreshResult } from '../src/messages';
 import { isCryptoCode } from '../src/crypto';
 import { parseCryptoTable, parseRates } from '../src/rates';
 import {
-  isActiveOn, loadSettings, lockedCurrency, normalizeHostname, wantsCrypto, watchSettings,
+  bankFee, displayCurrencies, isActiveOn, loadSettings, lockedCurrency, normalizeHostname, wantsCrypto,
+  watchSettings,
 } from '../src/settings';
 import type { Settings } from '../src/settings';
-import Tooltip from '../src/tooltip.svelte';
-import { getCardRect, hideTooltipState, moveTooltipState, showTooltipState } from '../src/tooltip-state';
-import tooltipStyles from '../src/tooltip.css?inline';
+import { collectSegments } from '../src/text';
+import { createTooltip } from '../src/tooltip';
+import type { TooltipAnchor } from '../src/tooltip';
 import {
   CACHE_DURATION_MS, CRYPTO_CACHE_MS, CRYPTO_STALE_AFTER_MS, STALE_AFTER_MS, STORAGE,
 } from '../src/types';
@@ -26,14 +26,56 @@ import type { ConvertedPrice, DetectedPrice, ExchangeRates } from '../src/types'
 
 const E = (msg: string, err: unknown) => console.error(`[PH] ${msg}`, err);
 
+/** Below this a frame has no room for the tooltip, and is a pixel or a button. */
+const MIN_FRAME = { width: 160, height: 80 };
+
+const inFrame = window !== window.top;
+
+/**
+ * The site the user is on, which is what a pause or a lock is about. In a frame
+ * that is the page around it: a price widget from another host belongs to the
+ * shop that embeds it.
+ */
+function siteHostname(): string {
+  if (!inFrame) return location.hostname;
+  const origins = location.ancestorOrigins;
+  // Firefox has no `ancestorOrigins`; the referrer of a frame is its parent.
+  const site = origins?.length ? origins[origins.length - 1] : document.referrer;
+  try { return new URL(site!).hostname || location.hostname; } catch { return location.hostname; }
+}
+
+/**
+ * Pages carry dozens of frames, nearly all of them ads nobody points at. One
+ * listener waits in each, and nothing else runs until the pointer or the
+ * keyboard comes in.
+ */
+async function firstVisit(): Promise<() => Event> {
+  const types = ['mouseover', 'focusin'] as const;
+  let last: Event;
+  let wake: () => void;
+  const woken = new Promise<void>((resolve) => { wake = resolve; });
+  const enter = (event: Event): void => { last = event; wake(); };
+  for (const type of types) document.addEventListener(type, enter, { capture: true, passive: true });
+  await woken;
+  // The pointer does not wait for the settings to be read: what counts once
+  // they are is where it got to, not where it came in.
+  return () => {
+    for (const type of types) document.removeEventListener(type, enter, true);
+    return last;
+  };
+}
+
 export default defineContentScript({
   matches: ['<all_urls>'],
+  allFrames: true,
   runAt: 'document_idle',
 
   async main() {
     if (!document.body) return;
+    const entered = inFrame ? await firstVisit() : null;
+    if (inFrame && (innerWidth < MIN_FRAME.width || innerHeight < MIN_FRAME.height)) { entered?.(); return; }
 
-    const hostname = location.hostname;
+    const hostname = siteHostname();
     let settings = await loadSettings();
     // A page written in crypto is only read as such once the user asked for it.
     setCryptoDetection(settings.cryptoEnabled);
@@ -248,8 +290,7 @@ export default defineContentScript({
     function rereadPage(): void {
       refreshResolver();
       detectionCache = new WeakMap();
-      clearHover();
-      hide();
+      dismiss();
       annotator?.refresh();
     }
 
@@ -261,11 +302,12 @@ export default defineContentScript({
      *
      * Never in a private window. Chrome's extension storage is shared with the
      * normal profile there, so a site learned in private would be listed, and
-     * kept, where the user can see it after the window is gone.
+     * kept, where the user can see it after the window is gone. Never in a frame
+     * either: an ad speaks for its own market, not for the site's.
      */
     let pageRead = false;
     function learnFromPage(): void {
-      if (!settings.usePageContext || chrome.extension?.inIncognitoContext) return;
+      if (inFrame || !settings.usePageContext || chrome.extension?.inIncognitoContext) return;
       pageRead = true;
       const decided = new Set<string>(Object.keys(regionChoice(hostname, language())));
       const locked = lockedCurrency(settings, hostname);
@@ -301,42 +343,8 @@ export default defineContentScript({
       .then(setLearned)
       .catch(() => {});
 
-    // ── Tooltip host, built on first use ─────────────────────────────────────
-    // 60 kB of Svelte and a shadow root used to be mounted into every page the
-    // user opened, price or no price.
-
-    let host: HTMLDivElement | null = null;
-    let tooltipInstance: ReturnType<typeof mount> | null = null;
-
-    function ensureTooltip(): HTMLDivElement {
-      // Not just "built once": an SPA that replaces document.body takes the
-      // host with it, and the tooltip then updated state nothing rendered.
-      if (host?.isConnected) return host;
-      if (host) destroyTooltipHost();
-
-      host = document.createElement('div');
-      host.id = 'pricehover-root';
-      host.setAttribute(INLINE_ATTR, '1');
-      host.style.cssText = 'position:fixed;top:0;left:0;pointer-events:none;z-index:2147483647;';
-      const shadow = host.attachShadow({ mode: 'closed' });
-
-      const style = document.createElement('style');
-      style.textContent = tooltipStyles;
-      shadow.appendChild(style);
-
-      const container = document.createElement('div');
-      shadow.appendChild(container);
-      document.body.appendChild(host);
-
-      tooltipInstance = mount(Tooltip, { target: container });
-      return host;
-    }
-
-    function destroyTooltipHost(): void {
-      if (tooltipInstance) { unmount(tooltipInstance); tooltipInstance = null; }
-      host?.remove();
-      host = null;
-    }
+    /** Builds nothing in the page until its first card. */
+    const tooltip = createTooltip();
 
     // ── Detection cache ──────────────────────────────────────────────────────
 
@@ -370,8 +378,6 @@ export default defineContentScript({
       rects: DOMRect[];
     }
 
-    interface TextSegment { node: Text; start: number; end: number }
-
     let activeElement: Element | null = null;
     let hitboxes: PriceHitbox[] = [];
     let activeIndex = -1;
@@ -385,28 +391,21 @@ export default defineContentScript({
       return rects.filter((r) => r.width >= MIN_HITBOX && r.height >= MIN_HITBOX);
     }
 
-    function collectSegments(element: Element, directOnly: boolean): TextSegment[] {
-      const segments: TextSegment[] = [];
-      let offset = 0;
-
-      const push = (node: Node): void => {
-        const content = node.textContent ?? '';
-        if (!content.length) return;
-        segments.push({ node: node as Text, start: offset, end: offset + content.length });
-        offset += content.length;
-      };
-
-      if (directOnly) {
-        for (const node of element.childNodes) {
-          if (node.nodeType === Node.TEXT_NODE) push(node);
-        }
-        return segments;
+    /**
+     * The inline badge standing behind a price, or in place of it. It counts as
+     * the price: in `replace` style the text it covers has no size to point at.
+     */
+    function badgeBehind(node: Text, offset: number): Element | null {
+      if (!annotator) return null;
+      // From here to the first letter, not a copy of the rest: a price list in
+      // one text node would otherwise be copied once per price.
+      const rest = /\S/g;
+      rest.lastIndex = offset;
+      if (rest.test(node.data)) return null;
+      for (const next of [node.nextSibling, node.parentElement?.nextSibling]) {
+        if (next instanceof Element && annotator.priceOf(next)) return next;
       }
-
-      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-      let node: Node | null;
-      while ((node = walker.nextNode())) push(node);
-      return segments;
+      return null;
     }
 
     function buildHitboxes(element: Element, prices: DetectedPrice[]): PriceHitbox[] {
@@ -444,7 +443,9 @@ export default defineContentScript({
 
         // The Range is kept, not just its rects: scrolling moves the price and
         // the tooltip has to follow it rather than vanish.
-        const measure = () => usableRects([...range.getClientRects()]);
+        const badge = badgeBehind(endSegment.node, price.matchEnd - endSegment.start);
+        const measure = () =>
+          usableRects([...range.getClientRects(), ...(badge?.getClientRects() ?? [])]);
         const rects = measure();
         if (rects.length) result.push({ price, measure, rects });
         index = endIndex;
@@ -466,7 +467,7 @@ export default defineContentScript({
     }
 
     function withinCard(x: number, y: number): boolean {
-      const rect = getCardRect();
+      const rect = tooltip.rect();
       if (!rect || rect.width === 0) return false;
       return x >= rect.left - BRIDGE && x <= rect.right + BRIDGE &&
              y >= rect.top - BRIDGE && y <= rect.bottom + BRIDGE;
@@ -475,9 +476,13 @@ export default defineContentScript({
     // ── Showing ──────────────────────────────────────────────────────────────
 
     /** A hover that landed before the rates did, replayed once they arrive. */
-    let pending: { price: DetectedPrice; rect: DOMRect } | null = null;
+    let pending: { price: DetectedPrice; rect: DOMRect; near: Element | null } | null = null;
 
-    function show(price: DetectedPrice, rect: DOMRect): void {
+    const anchorAt = (rect: DOMRect): TooltipAnchor =>
+      ({ x: rect.left + rect.width / 2, top: rect.top, bottom: rect.bottom });
+
+    /** `near` is the element the price was read in: it can sit in a modal dialog. */
+    function show(price: DetectedPrice, rect: DOMRect, near: Element | null): void {
       // A price in an asset we hold no rate for is worth waiting for, exactly
       // like the first hover of a session: the alternative is a tooltip that
       // never appears and never says why.
@@ -488,42 +493,37 @@ export default defineContentScript({
       if (rates && !unpriced && (ratesAge() > CACHE_DURATION_MS || cryptoNeeded())) void ensureRates();
 
       if (!rates || unpriced) {
-        pending = { price, rect };
+        pending = { price, rect, near };
         ensureRates().then(() => {
           const queued = pending;
           pending = null;
           // Not `rates` alone: a crypto refresh that failed leaves the fiat
           // table in place, and replaying the hover would only hide again.
-          if (queued && rates?.[queued.price.currencyCode]) show(queued.price, queued.rect);
+          if (queued && rates?.[queued.price.currencyCode]) show(queued.price, queued.rect, queued.near);
         });
         return;
       }
 
       pending = null;
-      const conversions = convertPrice(price, rates, displayList(), settings.rounding);
+      const conversions = convertPrice(
+        price, rates, displayCurrencies(settings), settings.rounding, bankFee(settings)
+      );
       // Nothing to say is not the same as an empty tooltip: a rate table that
       // does not know this currency should stay silent.
       if (!conversions.length) { hide(); return; }
 
-      ensureTooltip();
-      showTooltipState({
-        sources: [price],
-        allConversions: [conversions],
-        rounding: settings.rounding,
+      tooltip.show({
+        source: price,
+        conversions,
+        base: settings.baseCurrency,
         stale: anyStale(conversions),
-        x: rect.left + rect.width / 2,
-        y: rect.top,
-        yBottom: rect.bottom,
-      });
+        bankFeePercent: settings.bankFeePercent,
+      }, anchorAt(rect), near);
     }
 
     function hide(): void {
       pending = null;
-      hideTooltipState();
-    }
-
-    function displayList(): string[] {
-      return [settings.baseCurrency, ...settings.targetCurrencies];
+      tooltip.hide();
     }
 
     // Only the base is the user's own money. A target is a currency to show,
@@ -535,6 +535,43 @@ export default defineContentScript({
       return price.currencyCode === settings.baseCurrency;
     }
 
+    // ── What opened the tooltip ──────────────────────────────────────────────
+
+    /**
+     * The pointer, a selection or the keyboard focus. Each closes only what it
+     * opened: a pointer passing by must not take away the price of a selection.
+     */
+    let shownBy: 'pointer' | 'selection' | 'focus' = 'pointer';
+
+    /** The prices of an element, or of its parent, ready to be pointed at. */
+    function readPrices(target: Element): { element: Element; boxes: PriceHitbox[] } | null {
+      let element = annotator?.priceOf(target) ? target.parentElement ?? target : target;
+      let found = detectWithCache(element);
+      if (!found.length && element.parentElement) {
+        const parentPrices = detectWithCache(element.parentElement);
+        if (parentPrices.length) { found = parentPrices; element = element.parentElement; }
+      }
+
+      const prices = found.filter((p) => !isOwnCurrency(p));
+      if (!prices.length) return null;
+
+      let boxes = buildHitboxes(element, prices);
+      // Semantic detection (itemprop, data-price) reports no text offsets, so
+      // it produces no range. Without this fallback those prices build no
+      // hitbox and silently never show a tooltip.
+      if (!boxes.length && prices[0].matchStart === undefined) {
+        const measure = () => usableRects([...element.getClientRects()]);
+        const rects = measure();
+        if (rects.length) boxes = [{ price: prices[0], measure, rects }];
+      }
+      return { element, boxes };
+    }
+
+    function dismiss(): void {
+      clearHover();
+      hide();
+    }
+
     // ── Pointer ──────────────────────────────────────────────────────────────
 
     function clearHover(): void {
@@ -544,50 +581,60 @@ export default defineContentScript({
       activeElement = null;
       hitboxes = [];
       activeIndex = -1;
+      shownBy = 'pointer';
     }
 
     function arm(target: Element, x: number, y: number): void {
       try {
-        let priceEl: Element = target;
-        let found = detectWithCache(target);
-        if (!found.length && target.parentElement && target.parentElement !== host) {
-          const parentPrices = detectWithCache(target.parentElement);
-          if (parentPrices.length) { found = parentPrices; priceEl = target.parentElement; }
-        }
+        const read = readPrices(target);
+        if (!read) { if (shownBy === 'pointer') hide(); return; }
+        if (!read.boxes.length) return;
 
-        const prices = found.filter((p) => !isOwnCurrency(p));
-        if (!prices.length) { hide(); return; }
-
-        activeElement = priceEl;
-        hitboxes = buildHitboxes(priceEl, prices);
-
-        // Semantic detection (itemprop, data-price) reports no text offsets, so
-        // it produces no range. Without this fallback those prices build no
-        // hitbox and silently never show a tooltip.
-        if (!hitboxes.length && prices[0].matchStart === undefined) {
-          const measure = () => usableRects([...priceEl.getClientRects()]);
-          const rects = measure();
-          if (rects.length) hitboxes = [{ price: prices[0], measure, rects }];
-        }
-        if (!hitboxes.length) { activeElement = null; return; }
-
-        document.addEventListener('mousemove', onMouseMove, { passive: true });
-
+        const wasShownBy = shownBy;
+        const previous = { hitboxes, activeIndex };
+        hitboxes = read.boxes;
         const hit = hitTest(x, y);
+        // Beside the price, not on it: what a selection or the focus opened stays.
+        if (!hit && wasShownBy !== 'pointer' && tooltip.visible) {
+          ({ hitboxes, activeIndex } = previous);
+          return;
+        }
+
+        activeElement = read.element;
+        shownBy = 'pointer';
+        activeIndex = -1;
+        document.addEventListener('mousemove', onMouseMove, { passive: true });
         if (hit) {
           activeIndex = hit.index;
-          show(hitboxes[hit.index].price, hit.rect);
+          show(hitboxes[hit.index].price, hit.rect, activeElement);
         }
       } catch (err) {
         E('arm failed', err);
-        clearHover();
-        hide();
+        dismiss();
       }
     }
 
-    function onMouseOver(e: MouseEvent): void {
+    /** The element inside an open shadow root the pointer was last seen on. */
+    let shadowTarget: Element | null = null;
+
+    /**
+     * What an event is really about. Seen from the document, everything inside a
+     * shadow root is its host, and a product card built as a web component then
+     * has no price in it at all.
+     */
+    function deepTarget(e: Event): Element | null {
       const target = e.target as Element | null;
-      if (!target || target === host) return;
+      if (!target?.shadowRoot) { shadowTarget = null; return target; }
+      shadowTarget = (e.composedPath()[0] as Element | undefined) ?? target;
+      return shadowTarget;
+    }
+
+    function onMouseOver(e: MouseEvent): void {
+      pointerOver(deepTarget(e), e.clientX, e.clientY);
+    }
+
+    function pointerOver(target: Element | null, x: number, y: number): void {
+      if (!target || target === tooltip.host) return;
 
       // Inside the element we already armed: mousemove owns the decision.
       if (activeElement && (target === activeElement || activeElement.contains(target))) return;
@@ -596,12 +643,11 @@ export default defineContentScript({
       // passes over its container, whose mouseover would otherwise clear the
       // hover and take the tooltip away before it can be clicked. mousemove and
       // mouseout already make that exception; this is the third way in.
-      if (activeIndex !== -1 && withinCard(e.clientX, e.clientY)) return;
+      if (activeIndex !== -1 && withinCard(x, y)) return;
 
       if (hoverTimer !== null) clearTimeout(hoverTimer);
-      if (activeElement) clearHover();
+      if (activeElement) dismiss();
 
-      const { clientX: x, clientY: y } = e;
       lastPointer = { x, y };
 
       // Hover intent. Everything expensive (textContent, the regex, building
@@ -626,9 +672,16 @@ export default defineContentScript({
      * armed, and it is two numbers: the hover delay above reads them when it
      * fires. `onMouseMove` cannot do this job, since it is attached by `arm` and
      * so is absent for the whole delay.
+     *
+     * It also stands in for `mouseover` inside a shadow root: the event of a move
+     * between two elements of the same root never leaves it.
      */
     function trackPointer(e: MouseEvent): void {
       lastPointer = { x: e.clientX, y: e.clientY };
+      if (!(e.target as Element | null)?.shadowRoot) return;
+      const before = shadowTarget;
+      const target = deepTarget(e);
+      if (target !== before) pointerOver(target, e.clientX, e.clientY);
     }
 
     function onMouseMove(e: MouseEvent): void {
@@ -651,24 +704,24 @@ export default defineContentScript({
 
         if (hit.index === activeIndex) return;
         activeIndex = hit.index;
-        show(hitboxes[hit.index].price, hit.rect);
+        show(hitboxes[hit.index].price, hit.rect, activeElement);
       });
     }
 
     function onMouseOut(e: MouseEvent): void {
       if (hoverTimer !== null) { clearTimeout(hoverTimer); hoverTimer = null; }
+      if (shownBy !== 'pointer') return;
 
       const related = e.relatedTarget as Element | null;
       // Moving onto the tooltip itself, or deeper into the armed element.
-      if (related && (related === host || (activeElement && activeElement.contains(related)))) return;
+      if (related && (related === tooltip.host || (activeElement && activeElement.contains(related)))) return;
       // Where the pointer went, not where it was. mouseout fires before the
       // mousemove that updates lastPointer, so the old reading was still inside
       // the price: a pointer moving fast enough to clear the gap in one sample
       // lost the tooltip on the way to clicking it.
       if (related && withinCard(e.clientX, e.clientY)) return;
 
-      clearHover();
-      hide();
+      dismiss();
     }
 
     // ── Viewport ─────────────────────────────────────────────────────────────
@@ -692,39 +745,103 @@ export default defineContentScript({
         const rect = rects.find((r) => r.bottom > 0 && r.top < window.innerHeight) ?? rects[0];
         if (rect.bottom <= 0 || rect.top >= window.innerHeight) { activeIndex = -1; hide(); return; }
 
-        moveTooltipState(rect.left + rect.width / 2, rect.top, rect.bottom);
+        tooltip.move(anchorAt(rect));
       });
     }
 
     // ── Selection ────────────────────────────────────────────────────────────
+
+    function readSelection(): { box: PriceHitbox; near: Element | null } | null {
+      const selection = window.getSelection();
+      if (!selection || selection.isCollapsed) return null;
+      const text = selection.toString().trim();
+      if (!text || text.length > 120) return null;
+
+      const range = selection.getRangeAt(0).cloneRange();
+      const anchor = range.commonAncestorContainer;
+      const near = anchor instanceof Element ? anchor : anchor.parentElement;
+      const price = detectPriceFromText(text, resolverFor(near));
+      if (!price || isOwnCurrency(price)) return null;
+
+      const measure = () => usableRects([range.getBoundingClientRect()]);
+      const rects = measure();
+      return rects.length ? { box: { price, measure, rects }, near } : null;
+    }
 
     function onSelectionChange(): void {
       if (selectionRaf !== null) cancelAnimationFrame(selectionRaf);
       selectionRaf = requestAnimationFrame(() => {
         selectionRaf = null;
         try {
-          const selection = window.getSelection();
-          if (!selection || selection.isCollapsed) return;
-
-          const text = selection.toString().trim();
-          if (!text || text.length > 120) return;
-
-          const anchor = selection.getRangeAt(0).commonAncestorContainer;
-          const detected = detectPriceFromText(
-            text,
-            resolverFor(anchor instanceof Element ? anchor : anchor.parentElement),
-          );
-          if (!detected || isOwnCurrency(detected)) return;
-
-          const rect = selection.getRangeAt(0).getBoundingClientRect();
-          if (!rect.width && !rect.height) return;
-
+          const read = readSelection();
+          if (!read) {
+            // The selection the card was about is gone, and so is the card.
+            if (shownBy === 'selection') dismiss();
+            return;
+          }
+          // Copying a row takes the selection and gives it back, which must not
+          // redraw the card over its own "Copied".
+          const shown = shownBy === 'selection' && tooltip.visible ? hitboxes[activeIndex] : undefined;
+          if (shown && shown.price.matchedText === read.box.price.matchedText &&
+              shown.rects[0]!.x === read.box.rects[0]!.x && shown.rects[0]!.y === read.box.rects[0]!.y) return;
           clearHover();
-          show(detected, rect);
+          shownBy = 'selection';
+          hitboxes = [read.box];
+          activeIndex = 0;
+          show(read.box.price, read.box.rects[0]!, read.near);
         } catch (err) {
           E('selection handling failed', err);
         }
       });
+    }
+
+    // ── Keyboard ─────────────────────────────────────────────────────────────
+
+    /** A focused product card is a few lines; past this it is a whole panel. */
+    const MAX_FOCUS_TEXT = 400;
+
+    /**
+     * What the pointer gets by hovering, the keyboard gets by landing on a link
+     * or a button that prints a price. `:focus-visible` is the browser's own
+     * answer to whether the focus came from the keyboard.
+     */
+    function onFocusIn(e: FocusEvent): void {
+      const target = deepTarget(e);
+      if (!target || target === tooltip.host || tooltip.copying) return;
+      // A field takes `:focus-visible` from a click as well, and nobody wants a
+      // card over what they type.
+      if (target.matches('input, textarea, select') || (target as HTMLElement).isContentEditable) return;
+      try {
+        if (!target.matches(':focus-visible') || (target.textContent ?? '').length > MAX_FOCUS_TEXT) return;
+        const read = readPrices(target);
+        const box = read?.boxes[0];
+        // `Add to cart` prints no price: the one beside it is not its own.
+        if (!read || !box || !target.contains(read.element)) return;
+        clearHover();
+        shownBy = 'focus';
+        hitboxes = [box];
+        activeIndex = 0;
+        show(box.price, box.rects[0]!, read.element);
+      } catch (err) {
+        E('focus handling failed', err);
+      }
+    }
+
+    function onFocusOut(e: FocusEvent): void {
+      if (shownBy !== 'focus' || tooltip.copying) return;
+      // Into the card is where its rows are copied from.
+      if (tooltip.host && e.relatedTarget === tooltip.host) return;
+      dismiss();
+    }
+
+    /** The page gets the key as well: it may have a dialog of its own to close. */
+    function onKeyDown(e: KeyboardEvent): void {
+      if (!tooltip.visible) return;
+      // A link that is followed inside one page can go without a `focusout`.
+      if (e.key === 'Enter' && shownBy === 'focus' && e.target !== tooltip.host) { dismiss(); return; }
+      if (e.key !== 'Escape') return;
+      // The hitboxes stay, so the card does not come back under a still pointer.
+      hide();
     }
 
     // ── Inline mode ──────────────────────────────────────────────────────────
@@ -762,6 +879,9 @@ export default defineContentScript({
       document.addEventListener('mouseover', onMouseOver, { passive: true });
       document.addEventListener('mouseout', onMouseOut, { passive: true });
       document.addEventListener('selectionchange', onSelectionChange, { passive: true });
+      document.addEventListener('focusin', onFocusIn, { passive: true });
+      document.addEventListener('focusout', onFocusOut, { passive: true });
+      window.addEventListener('keydown', onKeyDown, { passive: true, capture: true });
       document.addEventListener('scroll', onViewportChange, { passive: true, capture: true });
       window.addEventListener('resize', onViewportChange, { passive: true });
       syncInlineMode();
@@ -775,15 +895,17 @@ export default defineContentScript({
       document.removeEventListener('mouseover', onMouseOver);
       document.removeEventListener('mouseout', onMouseOut);
       document.removeEventListener('selectionchange', onSelectionChange);
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+      window.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('scroll', onViewportChange, true);
       window.removeEventListener('resize', onViewportChange);
       if (selectionRaf !== null) { cancelAnimationFrame(selectionRaf); selectionRaf = null; }
       if (viewportRaf !== null) { cancelAnimationFrame(viewportRaf); viewportRaf = null; }
-      clearHover();
-      hide();
+      dismiss();
       annotator?.destroy();
       annotator = null;
-      destroyTooltipHost();
+      tooltip.destroy();
       if (learnTimer !== null) { clearTimeout(learnTimer); learnTimer = null; }
     }
 
@@ -803,8 +925,7 @@ export default defineContentScript({
 
       // A changed resolver or currency list invalidates every cached detection.
       detectionCache = new WeakMap();
-      clearHover();
-      hide();
+      dismiss();
       syncInlineMode();
       // Page context may just have been switched on.
       scheduleLearning();
@@ -851,13 +972,19 @@ export default defineContentScript({
     };
     chrome.storage.onChanged.addListener(onRatesChanged);
 
-    if (isActiveOn(settings, hostname)) startListening();
+    const entry = entered?.();
+    if (isActiveOn(settings, hostname)) {
+      startListening();
+      // The events that came while this frame woke up were spent on that.
+      if (entry instanceof MouseEvent) onMouseOver(entry);
+      else if (entry instanceof FocusEvent) onFocusIn(entry);
+    }
 
     // 'pagehide' rather than the deprecated 'unload'. `persisted` means the page
     // is going into the back/forward cache with this script still loaded, so
     // tearing down would kill the tooltip for the rest of that page's life.
     window.addEventListener('pagehide', (event) => {
-      if (event.persisted) { clearHover(); hide(); return; }
+      if (event.persisted) { dismiss(); return; }
       stopListening();
       unwatch();
       chrome.storage.onChanged.removeListener(onRatesChanged);

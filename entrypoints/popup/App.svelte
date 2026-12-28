@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
+  import { CRYPTO_CREDIT, RATES_CREDIT } from '../../src/attribution';
   import { convertPrice } from '../../src/convert';
   import { CRYPTO_ASSETS, isCryptoCode } from '../../src/crypto';
   import { setCryptoDetection } from '../../src/detector';
-  import { ASSET_BY_CODE, CURRENCIES, flagToCountryCode } from '../../src/currencies';
+  import { ASSET_BY_CODE, CURRENCIES, currencyName, flagToCountryCode } from '../../src/currencies';
+  import { FAMILIES, FAMILY_CODES } from '../../src/families';
   import { flagImage } from '../../src/flags';
   import { t, uiLocale } from '../../src/i18n';
   import { MESSAGE, send } from '../../src/messages';
@@ -11,13 +13,13 @@
   import { parseQuery } from '../../src/query';
   import { parseCryptoTable, parseRates } from '../../src/rates';
   import {
-    defaultSettings, isSiteDisabled, normalizeHostname, readSettings, updateSettings, wantsCrypto,
-    watchSettings,
+    bankFee, defaultSettings, isSiteDisabled, lockedCurrency, normalizeHostname, readSettings,
+    updateSettings, wantsCrypto, watchSettings,
   } from '../../src/settings';
   import type { Settings, SettingsPatch } from '../../src/settings';
   import { formatAgo } from '../../src/time';
   import { CRYPTO_CACHE_MS, CRYPTO_STALE_AFTER_MS, STALE_AFTER_MS, STORAGE } from '../../src/types';
-  import type { ExchangeRates } from '../../src/types';
+  import type { Currency, ExchangeRates } from '../../src/types';
 
   let settings = $state<Settings>(defaultSettings());
   let fiatRates = $state<ExchangeRates | null>(null);
@@ -133,6 +135,19 @@
     }));
   }
 
+  const siteLock = $derived(hostname ? lockedCurrency(settings, hostname) ?? '' : '');
+
+  function lockSite(select: HTMLSelectElement): void {
+    const code = select.value;
+    void update(
+      (current) => {
+        const { [hostname]: _, ...others } = current.lockedSites;
+        return { lockedSites: code ? { ...others, [hostname]: code } : others };
+      },
+      () => { select.value = siteLock; }
+    );
+  }
+
   function toggleTarget(code: string, box?: HTMLInputElement): void {
     if (code === settings.baseCurrency) return;
     void update(
@@ -227,15 +242,14 @@
 
   /**
    * Chosen currencies come first, in the order they are shown in the tooltip.
-   * They used to be scattered through 44 alphabetically-fixed rows, which meant
+   * They used to be scattered through the whole fixed list, which meant
    * scrolling to find the three the user actually picked.
    */
   const orderedCurrencies = $derived.by(() => {
     const chosen = [settings.baseCurrency, ...settings.targetCurrencies];
     const rank = new Map(chosen.map((code, index) => [code, index]));
     // Crypto is listed only when it is switched on and the host permission is
-    // actually held, the same pair the options page checks. Forty-four rows
-    // plus twenty-four nobody asked for is a list nobody scrolls.
+    // actually held, the same pair the options page checks.
     const pool = cryptoUsable ? [...CURRENCIES, ...CRYPTO_ASSETS] : CURRENCIES;
     return [...pool].sort((a, b) => {
       const ra = rank.get(a.code) ?? Number.MAX_SAFE_INTEGER;
@@ -243,6 +257,9 @@
       return ra - rb;
     });
   });
+
+  const locale = uiLocale();
+  const nameOf = (currency: Currency): string => currencyName(currency, locale);
 
   const visibleCurrencies = $derived.by(() => {
     if (parsed.targetCode) {
@@ -256,7 +273,8 @@
       return orderedCurrencies.filter(
         (c) =>
           c.code.toLowerCase().includes(parsed.filter) ||
-          c.name.toLowerCase().includes(parsed.filter)
+          c.name.toLowerCase().includes(parsed.filter) ||
+          nameOf(c).toLowerCase().includes(parsed.filter)
       );
     }
     return orderedCurrencies;
@@ -268,13 +286,28 @@
     if (!parsed.price || !rates) return map;
 
     const codes = visibleCurrencies.map((c) => c.code);
-    for (const converted of convertPrice(parsed.price, rates, codes, settings.rounding)) {
+    for (const converted of convertPrice(parsed.price, rates, codes, settings.rounding, bankFee(settings))) {
       map.set(
         converted.currency.code,
         converted.formattedMax ? `${converted.formatted} – ${converted.formattedMax}` : converted.formatted
       );
     }
     return map;
+  });
+
+  /** Said once under the list, and only while a number on screen counts it. */
+  const feeShown = $derived.by(() => {
+    if (!parsed.price || !rates || !settings.bankFeePercent) return false;
+    const codes = visibleCurrencies.map((c) => c.code);
+    return convertPrice(parsed.price, rates, codes, 'exact', bankFee(settings)).some((c) => c.feeIncluded);
+  });
+  const feeLabel = $derived.by(() => {
+    const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2 })
+      .format(settings.bankFeePercent / 100);
+    // From their own currency, every other row is what is left after the fee.
+    return parsed.price?.currencyCode === settings.baseCurrency
+      ? t('feeCounted', percent)
+      : t('tooltipFee', [settings.baseCurrency, percent]);
   });
 
   function roleOf(code: string): 'base' | 'target' | null {
@@ -298,12 +331,27 @@
       <button type="button" onclick={() => update({ enabled: true })}>{t('turnOn')}</button>
     </div>
   {:else if hostname}
-    <div class="banner" class:muted={!siteDisabled}>
+    <div class={['banner', { muted: !siteDisabled }]}>
       <span>{siteDisabled ? t('pausedOnSite', hostname) : hostname}</span>
       <button type="button" onclick={toggleSite}>
         {siteDisabled ? t('resumeOnSite', hostname) : t('pauseOnSite', hostname)}
       </button>
     </div>
+    {#if !siteDisabled}
+      <label class="banner muted lock">
+        <span>{t('siteLockCurrency')}</span>
+        <select value={siteLock} onchange={(e) => lockSite(e.currentTarget)}>
+          <option value="">{t('siteLockAuto')}</option>
+          {#each FAMILIES as family (family)}
+            <optgroup label={family}>
+              {#each FAMILY_CODES[family] as code (code)}
+                <option value={code}>{family} = {code}</option>
+              {/each}
+            </optgroup>
+          {/each}
+        </select>
+      </label>
+    {/if}
   {/if}
 
   <div class="search-wrap">
@@ -320,11 +368,11 @@
 
   <ul class="list">
     {#each visibleCurrencies as currency (currency.code)}
-      {@const role = roleOf(currency.code)}
-      {@const converted = conversions.get(currency.code)}
-      {@const flagSrc = flagImage(flagToCountryCode(currency.flag))}
+      {const role = $derived(roleOf(currency.code))}
+      {const converted = $derived(conversions.get(currency.code))}
+      {const flagSrc = $derived(flagImage(flagToCountryCode(currency.flag)))}
       <li>
-        <label class="row" class:base={role === 'base'} class:target={role === 'target'}>
+        <label class={['row', { base: role === 'base', target: role === 'target' }]}>
           <input
             type="checkbox"
             class="sr-only"
@@ -338,7 +386,7 @@
             <span class="flag-fb">{currency.flag}</span>
           {/if}
           <span class="code">{currency.code}</span>
-          <span class="name">{currency.name}</span>
+          <span class="name">{nameOf(currency)}</span>
           <span class="right">
             {#if isCalc && converted}
               <span class="amount">{converted}</span>
@@ -356,11 +404,19 @@
     {/if}
   </ul>
 
+  {#if feeShown}<p class="note">{feeLabel}</p>{/if}
+
   <footer>
-    <span class="rates" class:warn={stale}>{ratesLabel}</span>
+    <span class={['rates', { warn: stale }]}>{ratesLabel}</span>
     <button class="link" type="button" onclick={refresh} disabled={refreshing}>
       {refreshing ? t('refreshing') : t('refresh')}
     </button>
+    <p class="credits">
+      <a href={RATES_CREDIT.url} target="_blank" rel="noreferrer">{RATES_CREDIT.text}</a>
+      {#if cryptoShown}
+        <a href={CRYPTO_CREDIT.url} target="_blank" rel="noreferrer">{CRYPTO_CREDIT.text}</a>
+      {/if}
+    </p>
   </footer>
 
   {#if error}<div class="err" role="alert">{error}</div>{/if}
@@ -434,6 +490,12 @@
   }
   .banner span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: auto; }
   .banner.muted { background: var(--bg2); color: var(--fg2); }
+  .lock select {
+    max-width: 130px; padding: 2px 4px;
+    font: inherit; color: var(--fg); background: var(--bg);
+    border: 1px solid var(--border); border-radius: 4px;
+  }
+  .lock select:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
 
   button {
     font: inherit;
@@ -480,7 +542,7 @@
   .row.target { background: var(--bg2); }
   .row.base { background: var(--bg3); cursor: default; }
   /* The checkbox is clipped to a pixel for screen readers, so the visible focus
-     ring has to come from its label. Without this, tabbing through 44 rows
+     ring has to come from its label. Without this, tabbing through the list
      showed nothing at all. */
   .row:focus-within { outline: 2px solid var(--focus); outline-offset: -2px; }
 
@@ -496,16 +558,22 @@
 
   .empty { padding: 14px 12px; color: var(--fg2); font-size: 12px; }
 
+  .note { padding: 5px 12px; font-size: 11px; color: var(--fg2); border-top: 1px solid var(--border); }
+
   footer {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 2px 8px;
     padding: 6px 12px;
     border-top: 1px solid var(--border);
     flex-shrink: 0;
   }
   .rates { font-size: 11px; color: var(--fg2); margin-right: auto; }
   .rates.warn { color: var(--warn); }
+  .credits { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 10px; }
+  .credits a { color: var(--fg2); }
+  .credits a:hover { color: var(--fg); }
 
   .err { padding: 4px 12px; font-size: 10px; color: var(--danger); border-top: 1px solid var(--border); }
 
