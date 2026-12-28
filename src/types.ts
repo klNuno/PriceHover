@@ -33,6 +33,8 @@ export interface ConvertedPrice {
   formatted: string;
   /** Present only when the source was a range. */
   formattedMax?: string;
+  /** The amount counts the bank fee from the settings. */
+  feeIncluded?: boolean;
 }
 
 export const STORAGE = {

@@ -406,3 +406,248 @@ describe('normalizeAmount', () => {
     expect(normalizeAmount('1.234,567', 'EUR')).toBe(1234567);
   });
 });
+
+describe('Swiss apostrophe grouping', () => {
+  const cases: [string, number, string][] = [
+    ["CHF 1'299.00", 1299, 'CHF'],
+    ['CHF 1’299.–', 1299, 'CHF'],
+    ["Fr. 12'500.-", 12500, 'CHF'],
+    ["1'234'567.50 CHF", 1234567.5, 'CHF'],
+    ["1'299 €", 1299, 'EUR'],
+  ];
+  for (const [text, amount, code] of cases) {
+    test(text, () => expect(detect(text)).toEqual({ amount, code }));
+  }
+
+  test('an apostrophe that groups nothing refuses the amount rather than cutting it', () => {
+    expect(detect("CHF 1'2")).toBeNull();
+  });
+
+  test('a quoted price keeps its closing quote out', () => {
+    expect(detect("'$20'")).toEqual({ amount: 20, code: 'USD' });
+  });
+});
+
+describe('round prices printed with a dash for the cents', () => {
+  const cases: [string, number, string][] = [
+    ['49,- €', 49, 'EUR'],
+    ['CHF 50.–', 50, 'CHF'],
+    ['1 299,- Kč', 1299, 'CZK'],
+    ['1299:-', 1299, 'SEK'],
+    ['12.500,-- €', 12500, 'EUR'],
+  ];
+  for (const [text, amount, code] of cases) {
+    test(text, () => expect(detect(text)).toEqual({ amount, code }));
+  }
+
+  test('a face is not a price', () => {
+    expect(detect('see you at 10:-)')).toBeNull();
+  });
+});
+
+describe('large amounts written short', () => {
+  const cases: [string, number, string][] = [
+    ['$3 million', 3_000_000, 'USD'],
+    ['$1.5 billion deal', 1_500_000_000, 'USD'],
+    ['$1.2bn', 1_200_000_000, 'USD'],
+    ['$25k', 25_000, 'USD'],
+    ['$1.5K', 1_500, 'USD'],
+    ['£5m', 5_000_000, 'GBP'],
+    ['$3M', 3_000_000, 'USD'],
+    ['€2,5 Mrd', 2_500_000_000, 'EUR'],
+    ['2,5 Mrd. €', 2_500_000_000, 'EUR'],
+    ['3 Mio. €', 3_000_000, 'EUR'],
+    ['12 k€', 12_000, 'EUR'],
+    ['5 M€', 5_000_000, 'EUR'],
+    ['3 Md€', 3_000_000_000, 'EUR'],
+    ['3 millions d’euros', 3_000_000, 'EUR'],
+    ['2 milliards d\'euros', 2_000_000_000, 'EUR'],
+    ['3 million euros', 3_000_000, 'EUR'],
+    ['5 million dollars', 5_000_000, 'USD'],
+    ['USD 4 million', 4_000_000, 'USD'],
+    ['4 million USD', 4_000_000, 'USD'],
+    ['₹5 lakh', 500_000, 'INR'],
+    ['₹1.2 crore', 12_000_000, 'INR'],
+    ['Rs. 3 crore', 30_000_000, 'INR'],
+    ['R$ 5 mil', 5_000, 'BRL'],
+    ['3万円', 30_000, 'JPY'],
+    ['1.5億円', 150_000_000, 'JPY'],
+    ['¥3億', 300_000_000, 'JPY'],
+    ['5만원', 50_000, 'KRW'],
+    ['100万元', 1_000_000, 'CNY'],
+    ['3 mln zł', 3_000_000, 'PLN'],
+    ['5 млн ₽', 5_000_000, 'RUB'],
+  ];
+  for (const [text, amount, code] of cases) {
+    test(text, () => {
+      const price = detectPriceFromText(text);
+      expect(price && { amount: price.amount, code: price.currencyCode }).toEqual({ amount, code });
+    });
+  }
+
+  test('the match covers the word that scales it', () => {
+    expect(detectPriceFromText('worth $3 million today')?.matchedText).toBe('$3 million');
+  });
+
+  test('a scale printed once covers both ends of a range', () => {
+    expect(detectPriceFromText('$5-10 million')).toMatchObject({ amount: 5e6, amountMax: 10e6 });
+    expect(detectAllFromText('$5–$10 million')).toMatchObject([{ amount: 5e6, amountMax: 10e6 }]);
+    expect(detectPriceFromText('10-20 k€')).toMatchObject({ amount: 10_000, amountMax: 20_000 });
+    expect(detectAllFromText('$500–$1 million')).toMatchObject([{ amount: 500, amountMax: 1e6 }]);
+  });
+
+  test('a clothing size, a resolution and a pack size are not a scale', () => {
+    expect(detect('$25 M')).toEqual({ amount: 25, code: 'USD' });
+    expect(detect('TV 4K €499')).toEqual({ amount: 499, code: 'EUR' });
+    expect(detect('TV 4K € 499')).toEqual({ amount: 499, code: 'EUR' });
+    expect(detect('TV 4K CHF 499')).toEqual({ amount: 499, code: 'CHF' });
+    expect(detect('$12 kids menu')).toEqual({ amount: 12, code: 'USD' });
+  });
+});
+
+describe('words behind a price that change it', () => {
+  test('`mil` is a thousand in Brazil and a million in slang, never nothing', () => {
+    expect(detect('R$ 5 mil')).toEqual({ amount: 5000, code: 'BRL' });
+    expect(detect('$5 mil')).toBeNull();
+    expect(detect('US$ 50 mil')).toBeNull();
+  });
+
+  test.each([
+    ['5 000 francs CFA', 5000, 'XOF'],
+    ['100 francs suisses', 100, 'CHF'],
+    ['50 dollars canadiens', 50, 'CAD'],
+    ['100 dollars américains', 100, 'USD'],
+    ['100 dollars US', 100, 'USD'],
+    ['30 dollars australiens', 30, 'AUD'],
+    ['20 dollars la place', 20, 'USD'],
+    ["12,345 millions d'euros", 12345000, 'EUR'],
+    ['1,234 milliards de dollars', 1234000000, 'USD'],
+    ['12.345 million euros', 12345000, 'EUR'],
+    ['CHF 49 Lac Léman', 49, 'CHF'],
+    ['₹5 lac', 500000, 'INR'],
+    ['2000 Euro', 2000, 'EUR'],
+    ['1999 Euros', 1999, 'EUR'],
+    ['Rs 5', 5, 'INR'],
+  ])('%s', (text, amount, code) => {
+    expect(detect(text)).toEqual({ amount, code });
+  });
+
+  test.each(['2025 Euro Under-21', 'the 3 Rs', 'the 2000 Euro', '2024 Euro', '100 francs belges', '1 500 francs français', 'TRY 4K FOR FREE', '2025 CFA exam', 'the 2024 Euros', '2024元宇宙'])(
+    'is not a price we know: %s', (text) => { expect(detect(text)).toBeNull(); },
+  );
+});
+
+describe('other ways shops print a price', () => {
+  const cases: [string, number, string][] = [
+    ['EUR49.99', 49.99, 'EUR'],
+    ['4,99€TTC', 4.99, 'EUR'],
+    ['4,99 €TTC', 4.99, 'EUR'],
+    ['5€50', 5.5, 'EUR'],
+    ['5 euros', 5, 'EUR'],
+    ['20 dollars', 20, 'USD'],
+    ['99¢', 0.99, 'USD'],
+    ['$.99', 0.99, 'USD'],
+    ['CAD$ 40', 40, 'CAD'],
+    ['USD$49', 49, 'USD'],
+    ['1,190元', 1190, 'CNY'],
+    ['12,000원', 12000, 'KRW'],
+    ['12,000원입니다', 12000, 'KRW'],
+    ['税込2,980円', 2980, 'JPY'],
+    ['価格は2,980円です', 2980, 'JPY'],
+    ['Rs. 1,299', 1299, 'INR'],
+    ['99,99 RON', 99.99, 'RON'],
+    ['99,99 lei', 99.99, 'RON'],
+    ['100 EGP', 100, 'EGP'],
+    ['MAD 1,250.00', 1250, 'MAD'],
+    ['ARS 1.299', 1299, 'ARS'],
+    ['5 000 FCFA', 5000, 'XOF'],
+    ['KSh 1,500', 1500, 'KES'],
+    ['250.000đ', 250000, 'VND'],
+    ['12.5 OMR', 12.5, 'OMR'],
+    ['OMR 1.250', 1.25, 'OMR'],
+    ['₾25', 25, 'GEL'],
+    ['RD$ 500', 500, 'DOP'],
+  ];
+  for (const [text, amount, code] of cases) {
+    test(text, () => expect(detect(text)).toEqual({ amount, code }));
+  }
+});
+
+describe('new codes that are also words, grades and standards', () => {
+  const noise = [
+    'TOP 10', 'TOP 1,000 SONGS', 'ALL 20 ITEMS', 'OVER 5,000 ALL TIME', 'SOUP CUP 5.95',
+    '24 AWG', 'SDG 13', 'RON 95', '95 RON petrol', 'MAD 2', 'SOS 112', 'AMD 5800', 'GEL 100',
+    'CVE 2024', 'BOB 12', 'alle 15 lei disse', '5元素', '5원칙', 'EUR40', 'USB3',
+  ];
+  for (const text of noise) test(text, () => expect(detect(text)).toBeNull());
+
+  test('a product word in front of a price does not take the price', () => {
+    expect(detect('GEL 12,50 €')).toEqual({ amount: 12.5, code: 'EUR' });
+    expect(detect('TOP 10 €')).toEqual({ amount: 10, code: 'EUR' });
+    expect(detect('MOP 1,299.00 $')).toEqual({ amount: 1299, code: 'USD' });
+  });
+
+  test('at home, the same code is money whatever its shape', () => {
+    const on = (host: string, lang: string, text: string) => {
+      const price = detectPriceFromText(text, makeTokenResolver(host, lang) ?? undefined);
+      return price && [price.amount, price.currencyCode];
+    };
+    expect(on('emag.ro', '', '100 RON')).toEqual([100, 'RON']);
+    expect(on('shop.example', 'ro', '100 lei')).toEqual([100, 'RON']);
+    expect(on('jumia.ma', '', '100 DH')).toEqual([100, 'MAD']);
+    expect(on('noon.ae', '', '100 DH')).toEqual([100, 'AED']);
+    expect(on('shop.al', '', '1,500 ALL')).toEqual([1500, 'ALL']);
+    expect(on('lazada.com.ph', '', 'PHP 500')).toEqual([500, 'PHP']);
+    expect(on('lazada.com.ph', '', 'Requires PHP 8')).toBeNull();
+    expect(on('shop.tw', '', '1,190元')).toEqual([1190, 'TWD']);
+    expect(on('daraz.pk', '', 'Rs. 1,299')).toEqual([1299, 'PKR']);
+  });
+});
+
+describe('amounts seen on real pages that a first reading got wrong', () => {
+  const cases: [string, number, string][] = [
+    ['국내건설수주액은 총 15조 3019억 원', 15_301_900_000_000, 'KRW'],
+    ['12조 4,899억원', 12_489_900_000_000, 'KRW'],
+    ['約557兆2270億円', 557_227_000_000_000, 'JPY'],
+    ['1兆1983亿元人民幣', 1_198_300_000_000, 'CNY'],
+    ['436万6459円', 4_366_459, 'JPY'],
+    ['RON 437,687 miliarde', 437_687_000_000, 'RON'],
+    ['5 milioane lei', 5_000_000, 'RON'],
+    ['€ 5 miljoen', 5_000_000, 'EUR'],
+    ['€2,5 miljard', 2_500_000_000, 'EUR'],
+    ['₺5 milyon', 5_000_000, 'TRY'],
+    ['12 miljoner kr', 12_000_000, 'SEK'],
+    ['5 milliárd Ft', 5_000_000_000, 'HUF'],
+    ['460 млрд руб', 460_000_000_000, 'RUB'],
+  ];
+  for (const [text, amount, code] of cases) {
+    test(text, () => expect(detect(text)).toEqual({ amount, code }));
+  }
+
+  test('the tail of an amount told in two scales is not an amount', () => {
+    expect(detect('1 трлн 460 млрд руб.')).toBeNull();
+  });
+
+  test('a chip maker is not the Armenian dram', () => {
+    expect(detect('warrants for up to 160 million AMD shares')).toBeNull();
+    expect(detect('AMD 7,000 series')).toBeNull();
+    const armenia = makeTokenResolver('list.am', 'hy') ?? undefined;
+    expect(detectPriceFromText('5,000 AMD', armenia)).toMatchObject({ amount: 5000, currencyCode: 'AMD' });
+  });
+});
+
+describe('a page of prices is read in linear time', () => {
+  test('8,000 suffixed prices in one text', () => {
+    const text = Array.from({ length: 8000 }, (_, i) => `item ${i} costs ${i % 90 + 10},99 €`).join(' ');
+    const started = performance.now();
+    expect(detectAllFromText(text)).toHaveLength(8000);
+    // Measured at 5.3 s before the scan was bounded, 15 ms after.
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  test('bounding the scan does not turn a cut number into a range', () => {
+    const digits = '1'.repeat(100);
+    expect(detectAllFromText(`${digits}-20 €`)).toMatchObject([{ amount: 20 }]);
+    expect(detectAllFromText(`${digits}-20 €`)[0].amountMax).toBeUndefined();
+  });
+});

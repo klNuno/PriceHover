@@ -1,5 +1,6 @@
+import { lazy } from './lazy';
 import {
-  FAMILIES, FAMILY_BY_TOKEN, FAMILY_CODES, FAMILY_DEFAULT, REGION_CURRENCY, familyOfCode,
+  FAMILIES, FAMILY_BY_TOKEN, FAMILY_CODES, FAMILY_DEFAULT, REGION_CURRENCY, REGION_TOKEN, familyOfCode,
 } from './families';
 import type { Family, FamilyChoice } from './families';
 
@@ -33,6 +34,11 @@ export interface TokenResolver {
    * extension guessed a currency; a currency the user chose is not a guess.
    */
   readonly locked?: ReadonlySet<string>;
+  /**
+   * The currency of the country the page is from, when its code is also a word:
+   * `100 RON` is money on a Romanian page and petrol on any other.
+   */
+  readonly home?: string;
 }
 
 /**
@@ -41,9 +47,10 @@ export interface TokenResolver {
  * where the country has nothing to do with the site.
  */
 const MARKET_CCTLD = new Set([
-  'ae', 'at', 'au', 'be', 'br', 'ca', 'ch', 'cl', 'cn', 'cr', 'cz', 'de', 'dk',
+  'ae', 'ar', 'at', 'au', 'be', 'br', 'ca', 'ch', 'cl', 'cn', 'cr', 'cz', 'de', 'dk',
   'es', 'fi', 'fr', 'gr', 'hk', 'hu', 'id', 'ie', 'il', 'in', 'is', 'it', 'jp',
-  'kr', 'kw', 'kz', 'mx', 'my', 'ng', 'nl', 'no', 'nz', 'pe', 'ph', 'pl', 'pt',
+  'kr', 'kw', 'kz', 'lk', 'mu', 'mx', 'my', 'ng', 'nl', 'no', 'np', 'nz', 'pe',
+  'ph', 'pk', 'pl', 'pt',
   'qa', 'ro', 'ru', 'sa', 'se', 'sg', 'th', 'tr', 'tw', 'ua', 'uk', 'uy', 'vn',
   'za',
 ]);
@@ -52,7 +59,10 @@ const MARKET_CCTLD = new Set([
 const CCTLD_REGION_OVERRIDE: Record<string, string> = { uk: 'GB' };
 
 export function regionFromHostname(hostname: string): string | null {
-  const tld = hostname.toLowerCase().split('.').pop() ?? '';
+  const labels = hostname.toLowerCase().split('.');
+  const tld = labels.pop() ?? '';
+  // `.co` is sold worldwide as a short `.com`; `.com.co` is Colombian.
+  if (tld === 'co' && labels.pop() === 'com' && labels.length) return 'CO';
   if (!MARKET_CCTLD.has(tld)) return null;
   return CCTLD_REGION_OVERRIDE[tld] ?? tld.toUpperCase();
 }
@@ -69,6 +79,30 @@ export function regionFromLanguage(language: string): string | null {
  */
 export function regionFromPage(hostname: string, language: string): string | null {
   return regionFromHostname(hostname) ?? regionFromLanguage(language);
+}
+
+/**
+ * Countries whose currency code doubles as a word or a grade, and the languages
+ * that name them without a region. Their domains are read here even when they
+ * are too often bought for their letters to settle what a `$` means.
+ */
+const HOME_CURRENCY: Record<string, string> = {
+  RO: 'RON', AL: 'ALL', GE: 'GEL', AM: 'AMD', BA: 'BAM', BO: 'BOB', CU: 'CUP', MA: 'MAD', MO: 'MOP',
+  PH: 'PHP', TR: 'TRY', CR: 'CRC', CO: 'COP', MD: 'MDL', MK: 'MKD', TT: 'TTD', DO: 'DOP', AE: 'AED',
+};
+const HOME_LANGUAGE: Record<string, string> = {
+  ro: 'RON', sq: 'ALL', ka: 'GEL', hy: 'AMD', bs: 'BAM', tr: 'TRY', mk: 'MKD', fil: 'PHP', tl: 'PHP',
+};
+/** Domains sold for their letters: only the page's language speaks for these. */
+const VANITY_CCTLD = new Set(['am', 'co', 'md', 'mo']);
+
+export function homeCurrency(hostname: string, language: string): string | undefined {
+  const tld = hostname.toLowerCase().split('.').pop() ?? '';
+  const region = regionFromHostname(hostname) ??
+    (HOME_CURRENCY[tld.toUpperCase()] && !VANITY_CCTLD.has(tld) ? tld.toUpperCase() : null) ??
+    regionFromLanguage(language);
+  if (region) return HOME_CURRENCY[region];
+  return HOME_LANGUAGE[language.trim().toLowerCase().split('-')[0]];
 }
 
 /** What the site's own domain and language say, per family. */
@@ -120,16 +154,23 @@ export function makeTokenResolver(
   if (lockedFamily) {
     for (const [token, family] of FAMILY_BY_TOKEN) if (family === lockedFamily) locked.add(token);
   }
-  if (!byFamily.size && !locked.size) return null;
-
   const overrides = new Map<string, string>();
+  const home = usePage ? homeCurrency(hostname, language) : undefined;
+  if (usePage) {
+    const region = regionFromPage(hostname, language);
+    for (const [token, regions] of Object.entries(REGION_TOKEN)) {
+      if (region && regions[region]) overrides.set(token, regions[region]);
+    }
+  }
+  if (!byFamily.size && !locked.size && !overrides.size && !home) return null;
+
   for (const [token, family] of FAMILY_BY_TOKEN) {
     const code = byFamily.get(family);
     if (code) overrides.set(token, code);
   }
   const resolve = (token: string, defaultCode: string): string =>
     overrides.get(token.replace(/\s/g, '')) ?? defaultCode;
-  return Object.assign(resolve, { locked });
+  return Object.assign(resolve, { locked, home });
 }
 
 // ── What a page says about itself ──────────────────────────────────────────
@@ -151,6 +192,8 @@ const CURRENCY_NAMES: Record<string, RegExp> = {
   HKD: /\bHong\s+Kong\s+dollars?\b|dollars?\s+de\s+Hong\s+Kong|港币|港幣/iu,
   MXN: /\bMexican\s+pesos?\b|pesos?\s+mexicanos?/iu,
   CLP: /\bChilean\s+pesos?\b|pesos?\s+chilenos?/iu,
+  ARS: /\bArgentin(?:e|ian)\s+pesos?\b|pesos?\s+argentinos?/iu,
+  COP: /\bColombian\s+pesos?\b|pesos?\s+colombianos?/iu,
   UYU: /\bUruguayan\s+pesos?\b|pesos?\s+uruguayos?/iu,
   TWD: /\b(?:New\s+)?Taiwan(?:ese)?\s+dollars?\b|新台幣|新台币/iu,
   BRL: /\bBrazilian\s+reals?\b|\breais\b|\breal\s+brasileiro\b/iu,
@@ -160,16 +203,21 @@ const CURRENCY_NAMES: Record<string, RegExp> = {
   ISK: /\bIcelandic\s+kr[oó]n(?:a|ur)\b|íslenskar\s+krónur/iu,
   JPY: /\byen\b|円|日元|日圓/iu,
   CNY: /\byuan\b|\brenminbi\b|\bRMB\b|人民币|人民幣/iu,
+  INR: /\bIndian\s+rupees?\b/iu,
+  PKR: /\bPakistani\s+rupees?\b/iu,
+  LKR: /\bSri\s+Lankan\s+rupees?\b/iu,
+  NPR: /\bNepal(?:ese|i)\s+rupees?\b/iu,
+  MUR: /\bMauritian\s+rupees?\b/iu,
 };
 
 const AMBIGUOUS_CODES = FAMILIES.flatMap((family) => FAMILY_CODES[family]);
 
 /** An ISO code standing alone, never inside a word or a number: `CAD`, not `CADENCE`. */
-const CODE_MENTION = new RegExp(`(?<![\\p{L}\\d])(${AMBIGUOUS_CODES.join('|')})(?![\\p{L}\\d])`, 'gu');
+const codeMention = lazy(() => new RegExp(`(?<![\\p{L}\\d])(${AMBIGUOUS_CODES.join('|')})(?![\\p{L}\\d])`, 'gu'));
 
 function codeMentions(text: string): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const match of text.matchAll(CODE_MENTION)) {
+  for (const match of text.matchAll(codeMention())) {
     counts.set(match[1], (counts.get(match[1]) ?? 0) + 1);
   }
   return counts;

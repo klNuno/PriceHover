@@ -4,7 +4,7 @@ title: Privacy Policy
 ---
 # Privacy policy
 
-**Last updated: 2026-11-14. Applies to version 2.2.1.**
+**Last updated: 2026-12-28. Applies to version 2.3.0.**
 
 ## The short version
 
@@ -28,13 +28,13 @@ extension touches and where it goes.
 
 | Data | Where it goes |
 |---|---|
-| The text of pages you visit | Read in the page, never sent anywhere. Used to find prices. |
-| The page's domain and `<html lang>` | Read in the page, never sent anywhere. Used to tell a Canadian `$` from an American one. |
-| The currency a site names for itself | Only when a page says clearly which currency its `$`, `kr` or `¥` is (a currency picker showing `CAD`, prices written `$49 CAD`): that site's domain and that one code, in `chrome.storage.local` on your own machine. Never sent anywhere, never written from a private window, capped at 300 sites, listed on the settings page where each entry can be removed. |
+| The text of pages you visit, and of the frames embedded in them | Read in the page, never sent anywhere. Used to find prices. |
+| The page's domain and `<html lang>` | Read in the page, never sent anywhere. Used to tell a Canadian `$` from an American one. A frame also reads the domain of the page it sits in, so that a site you paused or locked stays so inside its frames whenever the browser gives that domain. |
+| The currency a site names for itself | Only when a page says clearly which currency its `$`, `kr`, `¥` or `Rs` is (a currency picker showing `CAD`, prices written `$49 CAD`): that site's domain and that one code, in `chrome.storage.local` on your own machine. Never sent anywhere, never written from a private window, capped at 300 sites, listed on the settings page where each entry can be removed. |
 | Your browser's languages | Read once, on a fresh install, to guess your own currency (`en-US` gives dollars, `fr-FR` euros). Only the currency picked is kept, in your settings. Never sent anywhere. |
-| Your settings (currencies, rounding, hover delay, paused sites, sites whose currency you locked) | `chrome.storage.local` on your own machine. Never sent anywhere. |
+| Your settings (currencies, rounding, bank fee, hover delay, paused sites, sites whose currency you locked) | `chrome.storage.local` on your own machine. Never sent anywhere. |
 | Exchange rates | Fetched from `open.er-api.com`, cached on your machine. |
-| The address of the tab you are on | Read only in the popup, only while it is open, only to show you which site the pause switch applies to. Never stored, never sent. |
+| The address of the tab you are on | Read only in the popup, only while it is open, only to show you which site the pause switch and the currency lock apply to. Its domain is kept only if you use one of them, in your settings. Never sent. |
 
 **No browsing history is kept.** The paused and locked lists contain only the
 domains you put there. The only domains the extension writes on its own are
@@ -47,7 +47,7 @@ empties it along with everything else.
 
 | Permission | Why |
 |---|---|
-| Access to page content on all sites (`content_scripts: <all_urls>`) | A price can be on any page, so the detector has to run on any page. It reads text and, in inline mode, appends a label next to a price. It never sends page data anywhere. Your browser may describe this as "read and change all your data on all websites", which is the standard wording for any content script, and it is the only thing the extension has ever asked for here. It is also what lets the popup name the site you are on, so the pause switch can name it. |
+| Access to page content on all sites (`content_scripts: <all_urls>`) | A price can be on any page, so the detector has to run on any page. It reads text and, in inline mode, appends a label next to a price. It never sends page data anywhere. Your browser may describe this as "read and change all your data on all websites", which is the standard wording for any content script, and it is the only thing the extension has ever asked for here. It is also what lets the popup name the site you are on, so the pause switch and the currency lock can name it. |
 | `storage` | Keep your settings between sessions. |
 | `open.er-api.com` host access | Fetch exchange rates. The only network destination the extension has by default. |
 | Access to all sites, asked again (`<all_urls>`) | **Optional, never asked on its own.** A browser that was once told to run the extension only "on click" keeps withholding page access from every later version. The settings page then shows a notice, and this permission is what its button asks for to give the access back. It is the same access the content script line above already describes, nothing more. |
@@ -87,7 +87,7 @@ the only thing that changes any of the above.
   carries no page data and no identifier, and it names no page you have visited.
 - At most once an hour, and only when a crypto amount is actually in play: a
   crypto row in your list, a price written in crypto on a page you are reading,
-  or a crypto amount typed into the popup's calculator. A session that meets
+  or a crypto amount typed into the popup's converter. A session that meets
   none of these makes no crypto request at all.
 - Turning the switch back off removes the permission and deletes the cached
   crypto rates. Revoking it from your browser's own permissions panel does the

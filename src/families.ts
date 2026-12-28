@@ -9,18 +9,21 @@ import { CURRENCY_BY_CODE } from './currencies';
  * `$49`, and `locale.ts` decides what an ambiguous token reads as.
  */
 
-export type Family = '$' | 'kr' | '¥';
+export type Family = '$' | 'kr' | '¥' | 'Rs';
 
-export const FAMILIES: readonly Family[] = ['$', 'kr', '¥'];
+export const FAMILIES: readonly Family[] = ['$', 'kr', '¥', 'Rs'];
 
 export const FAMILY_BY_TOKEN = new Map<string, Family>([
-  ['$', '$'],
-  ['kr', 'kr'], ['kr.', 'kr'], ['Kr', 'kr'],
+  ['$', '$'], ['¢', '$'], ['dollar', '$'], ['dollars', '$'], ['Dollar', '$'], ['Dollars', '$'],
+  ['kr', 'kr'], ['kr.', 'kr'], ['Kr', 'kr'], [':-', 'kr'],
   ['¥', '¥'], ['￥', '¥'],
+  ['Rs', 'Rs'], ['Rs.', 'Rs'], ['₨', 'Rs'], ['rupees', 'Rs'], ['Rupees', 'Rs'],
 ]);
 
 /** What a family token reads as when nothing on the page says otherwise. */
-export const FAMILY_DEFAULT: Record<Family, string> = { '$': 'USD', kr: 'SEK', '¥': 'JPY' };
+export const FAMILY_DEFAULT: Record<Family, string> = {
+  '$': 'USD', kr: 'SEK', '¥': 'JPY', Rs: 'INR',
+};
 
 /**
  * Region → currency, per family. A region absent from a family's table leaves
@@ -30,10 +33,20 @@ export const FAMILY_DEFAULT: Record<Family, string> = { '$': 'USD', kr: 'SEK', '
 export const REGION_CURRENCY: Record<Family, Record<string, string>> = {
   '$': {
     US: 'USD', CA: 'CAD', AU: 'AUD', NZ: 'NZD', SG: 'SGD', HK: 'HKD',
-    MX: 'MXN', CL: 'CLP', UY: 'UYU', TW: 'TWD', BR: 'BRL',
+    MX: 'MXN', CL: 'CLP', UY: 'UYU', TW: 'TWD', BR: 'BRL', AR: 'ARS', CO: 'COP',
   },
   kr: { SE: 'SEK', NO: 'NOK', DK: 'DKK', IS: 'ISK' },
   '¥': { JP: 'JPY', CN: 'CNY' },
+  Rs: { IN: 'INR', PK: 'PKR', LK: 'LKR', NP: 'NPR', MU: 'MUR' },
+};
+
+/**
+ * Tokens with one usual reading and a few exceptions by country. Not families:
+ * a user never has to lock them, the country alone settles it.
+ */
+export const REGION_TOKEN: Record<string, Record<string, string>> = {
+  元: { TW: 'TWD', HK: 'HKD', MO: 'MOP' },
+  DH: { AE: 'AED' },
 };
 
 /** Every currency a family can stand for, its default first. */

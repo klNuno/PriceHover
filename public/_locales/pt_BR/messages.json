@@ -80,11 +80,8 @@
   "timeDays": {
     "message": "há $1 d"
   },
-  "tooltipNoCurrencies": {
-    "message": "Nenhuma moeda escolhida"
-  },
-  "tooltipChooseCurrencies": {
-    "message": "Abrir configurações"
+  "tooltipFee": {
+    "message": "$1 inclui sua tarifa bancária de $2"
   },
   "tooltipInferred": {
     "message": "Moeda deduzida do site, não do preço"
@@ -149,6 +146,15 @@
   "roundingInteger": {
     "message": "Números inteiros"
   },
+  "bankFee": {
+    "message": "Tarifa bancária"
+  },
+  "feeCounted": {
+    "message": "Sua tarifa bancária de $1 está incluída"
+  },
+  "bankFeeHelp": {
+    "message": "O que seu cartão acrescenta a um pagamento em outra moeda, de 0 a 10%. Incluído em todo valor convertido de ou para a sua moeda."
+  },
   "inlineMode": {
     "message": "Reescrever os preços na página"
   },
@@ -168,7 +174,7 @@
     "message": "Só o meu"
   },
   "pageContext": {
-    "message": "Ler $$, kr e ¥ conforme o site"
+    "message": "Ler $$, kr, ¥ e Rs conforme o site"
   },
   "pageContextHelp": {
     "message": "Em .ca, $$ é dólar canadense. Uma linha de tabela ou página que nomeia sua moeda (CNY, CAD) é considerada, e a página fica lembrada para o site. Desligado, só valem seus bloqueios."
@@ -213,7 +219,10 @@
     "message": "Fixar a moeda"
   },
   "siteLockCurrency": {
-    "message": "Moeda para $$, kr ou ¥"
+    "message": "Moeda para $$, kr, ¥ ou Rs"
+  },
+  "siteLockAuto": {
+    "message": "Automática"
   },
   "lockedSites": {
     "message": "Moedas fixadas"
@@ -258,7 +267,10 @@
     "message": "O PriceHover está pronto"
   },
   "welcomeBody": {
-    "message": "Escolha sua moeda e passe o cursor sobre um preço."
+    "message": "Escolha sua moeda e teste no preço abaixo. As abas que já estavam abertas precisam ser recarregadas para o PriceHover funcionar nelas."
+  },
+  "welcomeTry": {
+    "message": "Passe o cursor neste preço"
   },
   "welcomeDismiss": {
     "message": "Entendi"

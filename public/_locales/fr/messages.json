@@ -80,11 +80,8 @@
   "timeDays": {
     "message": "il y a $1 j"
   },
-  "tooltipNoCurrencies": {
-    "message": "Aucune devise choisie"
-  },
-  "tooltipChooseCurrencies": {
-    "message": "Ouvrir les réglages"
+  "tooltipFee": {
+    "message": "$1 : frais bancaires de $2 inclus"
   },
   "tooltipInferred": {
     "message": "Devise déduite du site, pas du prix"
@@ -149,6 +146,15 @@
   "roundingInteger": {
     "message": "Nombres entiers"
   },
+  "bankFee": {
+    "message": "Frais bancaires"
+  },
+  "feeCounted": {
+    "message": "Vos frais bancaires de $1 sont comptés"
+  },
+  "bankFeeHelp": {
+    "message": "Ce que votre carte ajoute à un paiement dans une autre devise, de 0 à 10 %. Compté dans tout montant converti depuis ou vers votre devise."
+  },
   "inlineMode": {
     "message": "Réécrire les prix dans la page"
   },
@@ -168,7 +174,7 @@
     "message": "Le mien seulement"
   },
   "pageContext": {
-    "message": "Lire $$, kr et ¥ d’après le site"
+    "message": "Lire $$, kr, ¥ et Rs d’après le site"
   },
   "pageContextHelp": {
     "message": "Sur .ca, $$ vaut dollar canadien. Une ligne de tableau ou une page qui nomme sa devise (CNY, CAD) est crue, et la page est retenue pour le site. Désactivé, seuls vos verrous comptent."
@@ -213,7 +219,10 @@
     "message": "Verrouiller la devise"
   },
   "siteLockCurrency": {
-    "message": "Devise pour $$, kr ou ¥"
+    "message": "Devise pour $$, kr, ¥ ou Rs"
+  },
+  "siteLockAuto": {
+    "message": "Automatique"
   },
   "lockedSites": {
     "message": "Devises verrouillées"
@@ -258,7 +267,10 @@
     "message": "PriceHover est prêt"
   },
   "welcomeBody": {
-    "message": "Choisissez votre devise, puis survolez un prix."
+    "message": "Choisissez votre devise, puis essayez sur le prix ci-dessous. Les onglets déjà ouverts doivent être rechargés pour que PriceHover y fonctionne."
+  },
+  "welcomeTry": {
+    "message": "Survolez ce prix"
   },
   "welcomeDismiss": {
     "message": "Compris"

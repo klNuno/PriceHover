@@ -113,3 +113,48 @@ describe('crypto in the calculator', () => {
     expect(resolveCurrencyCode('bitcoin')).toBeNull();
   });
 });
+
+describe('the way people type a conversion', () => {
+  const cases: [string, number, string, string | null][] = [
+    ['20 euros to yen', 20, 'EUR', 'JPY'],
+    ['100 usd in eur', 100, 'USD', 'EUR'],
+    ['100 usd en eur', 100, 'USD', 'EUR'],
+    ['100 usd = eur', 100, 'USD', 'EUR'],
+    ['100 usd -> eur', 100, 'USD', 'EUR'],
+    ['100usd→eur', 100, 'USD', 'EUR'],
+    ['$100 to eur', 100, 'USD', 'EUR'],
+    ['100€ to $', 100, 'EUR', 'USD'],
+    ['20€ yen', 20, 'EUR', 'JPY'],
+    ['1.5k usd', 1500, 'USD', null],
+    ['2m eur', 2_000_000, 'EUR', null],
+    ['3 million usd to eur', 3_000_000, 'USD', 'EUR'],
+    ["1'299 chf", 1299, 'CHF', null],
+    ['1’299.50 chf', 1299.5, 'CHF', null],
+    ['1 234,56 eur in usd', 1234.56, 'EUR', 'USD'],
+    ['100 ron', 100, 'RON', null],
+    ['24 all', 24, 'ALL', null],
+    ['100 canadian dollars', 100, 'CAD', null],
+    ['100 us dollars to swiss francs', 100, 'USD', 'CHF'],
+    ['usd 100 eur', 100, 'USD', 'EUR'],
+  ];
+  for (const [text, amount, code, targetCode] of cases) {
+    test(text, () => {
+      const parsed = parseQuery(text, 'EUR');
+      expect(parsed.price && [parsed.price.amount, parsed.price.currencyCode]).toEqual([amount, code]);
+      expect(parsed.targetCode).toBe(targetCode);
+    });
+  }
+
+  test('a bare amount to somewhere starts from the user’s own currency', () => {
+    expect(parseQuery('100 to usd', 'EUR')).toMatchObject({
+      price: { amount: 100, currencyCode: 'EUR' }, targetCode: 'USD',
+    });
+    expect(parseQuery('5k', 'EUR')).toMatchObject({ price: { amount: 5000, currencyCode: 'EUR' } });
+  });
+
+  test('plain words still filter the list', () => {
+    for (const text of ['in', 'indian', 'new zealand', 'to']) {
+      expect(parseQuery(text, 'EUR')).toEqual({ price: null, targetCode: null, filter: text });
+    }
+  });
+});

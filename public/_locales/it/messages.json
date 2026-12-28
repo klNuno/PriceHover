@@ -80,11 +80,8 @@
   "timeDays": {
     "message": "$1 g fa"
   },
-  "tooltipNoCurrencies": {
-    "message": "Nessuna valuta scelta"
-  },
-  "tooltipChooseCurrencies": {
-    "message": "Apri impostazioni"
+  "tooltipFee": {
+    "message": "$1 include la tua commissione bancaria del $2"
   },
   "tooltipInferred": {
     "message": "Valuta dedotta dal sito, non dal prezzo"
@@ -149,6 +146,15 @@
   "roundingInteger": {
     "message": "Numeri interi"
   },
+  "bankFee": {
+    "message": "Commissione bancaria"
+  },
+  "feeCounted": {
+    "message": "La tua commissione bancaria del $1 è inclusa"
+  },
+  "bankFeeHelp": {
+    "message": "Quanto la tua carta aggiunge a un pagamento in un’altra valuta, da 0 a 10%. Incluso in ogni importo convertito da o verso la tua valuta."
+  },
   "inlineMode": {
     "message": "Riscrivi i prezzi nella pagina"
   },
@@ -168,7 +174,7 @@
     "message": "Solo il mio"
   },
   "pageContext": {
-    "message": "Leggere $$, kr e ¥ in base al sito"
+    "message": "Leggere $$, kr, ¥ e Rs in base al sito"
   },
   "pageContextHelp": {
     "message": "Su .ca, $$ è dollaro canadese. Una riga o una pagina che nomina la sua valuta (CNY, CAD) viene creduta, e la pagina è ricordata per il sito. Disattivato, valgono solo i tuoi blocchi."
@@ -213,7 +219,10 @@
     "message": "Bloccare la valuta"
   },
   "siteLockCurrency": {
-    "message": "Valuta per $$, kr o ¥"
+    "message": "Valuta per $$, kr, ¥ o Rs"
+  },
+  "siteLockAuto": {
+    "message": "Automatica"
   },
   "lockedSites": {
     "message": "Valute bloccate"
@@ -258,7 +267,10 @@
     "message": "PriceHover è pronto"
   },
   "welcomeBody": {
-    "message": "Scegli la valuta, poi passa il cursore su un prezzo."
+    "message": "Scegli la valuta e provala sul prezzo qui sotto. Le schede già aperte vanno ricaricate perché PriceHover vi funzioni."
+  },
+  "welcomeTry": {
+    "message": "Passa il cursore su questo prezzo"
   },
   "welcomeDismiss": {
     "message": "Ho capito"

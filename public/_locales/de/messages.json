@@ -80,11 +80,8 @@
   "timeDays": {
     "message": "vor $1 T."
   },
-  "tooltipNoCurrencies": {
-    "message": "Keine Währungen gewählt"
-  },
-  "tooltipChooseCurrencies": {
-    "message": "Einstellungen öffnen"
+  "tooltipFee": {
+    "message": "$1 enthält Ihre Bankgebühr von $2"
   },
   "tooltipInferred": {
     "message": "Währung aus der Website abgeleitet, nicht aus dem Preis"
@@ -149,6 +146,15 @@
   "roundingInteger": {
     "message": "Ganze Zahlen"
   },
+  "bankFee": {
+    "message": "Bankgebühr"
+  },
+  "feeCounted": {
+    "message": "Ihre Bankgebühr von $1 ist eingerechnet"
+  },
+  "bankFeeHelp": {
+    "message": "Was Ihre Karte auf eine Zahlung in anderer Währung aufschlägt, 0 bis 10 %. In jedem Betrag eingerechnet, der in Ihre oder aus Ihrer Währung umgerechnet wird."
+  },
   "inlineMode": {
     "message": "Preise auf der Seite ersetzen"
   },
@@ -168,7 +174,7 @@
     "message": "Nur meinen"
   },
   "pageContext": {
-    "message": "$$, kr und ¥ anhand der Website lesen"
+    "message": "$$, kr, ¥ und Rs anhand der Website lesen"
   },
   "pageContextHelp": {
     "message": "Auf .ca ist $$ kanadisch. Eine Tabellenzeile oder Seite, die ihre Währung nennt (CNY, CAD), gilt, und die Seite wird für die Website gemerkt. Aus gelten nur Ihre Festlegungen."
@@ -213,7 +219,10 @@
     "message": "Währung festlegen"
   },
   "siteLockCurrency": {
-    "message": "Währung für $$, kr oder ¥"
+    "message": "Währung für $$, kr, ¥ oder Rs"
+  },
+  "siteLockAuto": {
+    "message": "Automatisch"
   },
   "lockedSites": {
     "message": "Festgelegte Währungen"
@@ -258,7 +267,10 @@
     "message": "PriceHover ist bereit"
   },
   "welcomeBody": {
-    "message": "Währung wählen, dann über einen Preis fahren."
+    "message": "Wählen Sie Ihre Währung und testen Sie sie am Preis unten. Bereits offene Tabs müssen neu geladen werden, damit PriceHover dort funktioniert."
+  },
+  "welcomeTry": {
+    "message": "Fahren Sie über diesen Preis"
   },
   "welcomeDismiss": {
     "message": "Verstanden"

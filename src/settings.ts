@@ -45,6 +45,8 @@ export interface Settings {
   /** Hover intent, in ms. 0 shows the tooltip immediately. */
   hoverDelayMs: number;
   rounding: Rounding;
+  /** What the user's bank adds to a payment in another currency, in percent. */
+  bankFeePercent: number;
   /** Rewrite prices in the page instead of waiting for a hover. */
   inlineMode: boolean;
   /** What that rewrite looks like. Ignored while `inlineMode` is off. */
@@ -68,6 +70,7 @@ export const DEFAULT_SETTINGS: Settings = {
   targetCurrencies: ['USD', 'GBP'],
   hoverDelayMs: 180,
   rounding: 'smart',
+  bankFeePercent: 0,
   inlineMode: false,
   inlineStyle: 'badge',
   usePageContext: true,
@@ -75,6 +78,22 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export const HOVER_DELAY_CHOICES = [0, 120, 180, 300, 500] as const;
+
+/** Above any fee a card charges, and low enough that a typo does not pass for one. */
+export const MAX_BANK_FEE = 10;
+
+/** `2,5` and `2.5` are the same fee: a decimal comma is half of Europe. */
+export function parseBankFee(raw: unknown): number | null {
+  const text = typeof raw === 'string' ? raw.trim().replace(/\s*%$/, '').replace(',', '.') : raw;
+  if (text === '' || (typeof text !== 'string' && typeof text !== 'number')) return null;
+  const fee = Number(text);
+  return Number.isFinite(fee) && fee >= 0 && fee <= MAX_BANK_FEE ? Math.round(fee * 100) / 100 : null;
+}
+
+/** The fee as `convertPrice` takes it: a percentage, and the currency it is charged in. */
+export function bankFee(settings: Settings): { percent: number; base: string } {
+  return { percent: settings.bankFeePercent, base: settings.baseCurrency };
+}
 
 /**
  * A fresh copy nothing else owns. `{ ...DEFAULT_SETTINGS }` is shallow, so the
@@ -228,6 +247,7 @@ export function parseSettings(raw: unknown): Settings {
       rounding === 'exact' || rounding === 'smart' || rounding === 'integer'
         ? rounding
         : DEFAULT_SETTINGS.rounding,
+    bankFeePercent: parseBankFee(input.bankFeePercent) ?? DEFAULT_SETTINGS.bankFeePercent,
     inlineMode: input.inlineMode === true,
     inlineStyle: input.inlineStyle === 'replace' ? 'replace' : DEFAULT_SETTINGS.inlineStyle,
     usePageContext: input.usePageContext !== false,

@@ -246,6 +246,57 @@ describe('inline annotation', () => {
   });
 });
 
+describe('a price whose cents are in another element', () => {
+  const run = async (html: string, overrides: Partial<Settings> = {}) => {
+    mount(html, overrides).refresh();
+    await flush();
+    return badges();
+  };
+
+  test('raised cents are counted, and the badge goes behind them', async () => {
+    expect(await run('<p id="p">$49<sup>99</sup></p>')).toEqual(['(€44.99)']);
+    expect(document.getElementById('p')!.textContent).toBe('$4999(€44.99)');
+  });
+
+  test('so are cents in smaller type', async () => {
+    expect(await run('<p style="font-size:20px">$49<span style="font-size:10px">99</span></p>')).toEqual(['(€44.99)']);
+  });
+
+  test.each(['badge', 'replace'] as const)('%s: cents in the element beside the one with the price', async (inlineStyle) => {
+    const html = '<p><span style="font-size:20px">$49</span><span style="font-size:10px">99</span></p>';
+    expect(await run(html, { inlineStyle })).toEqual(['(€44.99)']);
+  });
+
+  test('a footnote mark is not cents', async () => {
+    expect(await run('<p>$49<sup>1</sup></p>')).toEqual(['(€44.10)']);
+  });
+
+  test('cents that go on in the next element leave the price unannotated', async () => {
+    expect(await run('<p><b>$49</b><i>.99</i></p>')).toEqual([]);
+  });
+
+  test('both are read in replace style too', async () => {
+    expect(await run('<p>$49<sup>99</sup></p>', { inlineStyle: 'replace' })).toEqual(['(€44.99)']);
+  });
+});
+
+describe('what the tooltip reads from a badge', () => {
+  test.each(['badge', 'replace'] as const)('%s: the price of the page', async (inlineStyle) => {
+    const annotator = mount('<p>$1,234.50</p>', { inlineStyle });
+    annotator.refresh();
+    await flush();
+    const badge = document.querySelector(`[${INLINE_ATTR}]`)!;
+    expect(annotator.priceOf(badge)).toMatchObject({ amount: 1234.5, currencyCode: 'USD' });
+    expect(annotator.priceOf(document.body)).toBeUndefined();
+  });
+
+  test('the bank fee is in the badge', async () => {
+    mount('<p>$100</p>', { bankFeePercent: 2.5 }).refresh();
+    await flush();
+    expect(badges()).toEqual(['(€92.25)']);
+  });
+});
+
 describe('replacing the page price', () => {
   const REPLACE: Partial<Settings> = { inlineMode: true, inlineStyle: 'replace' };
   const priceCell = (): HTMLElement => document.querySelector('#cell') as HTMLElement;

@@ -11,14 +11,20 @@
 
   position: fixed;
   z-index: 2147483647;
-  transform: translate(-50%, calc(-100% - 8px));
   background: var(--bg);
   color: var(--fg);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 9px 0 4px;
+  /* Never the room left on the right of the price: a card near the edge used
+     to be squeezed before it was moved. */
+  width: max-content;
   min-width: 150px;
   max-width: 260px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   box-shadow: 0 4px 16px rgba(0,0,0,0.35);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   font-size: 12px;
@@ -42,18 +48,13 @@
   }
 }
 
+@keyframes ph-in {
+  from { opacity: 0; transform: translateY(var(--ph-from)); }
+  to   { opacity: 1; transform: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ph-card { animation: none; }
-}
-
-@keyframes ph-in {
-  from { opacity: 0; transform: translate(-50%, calc(-100% - 4px)); }
-  to   { opacity: 1; transform: translate(-50%, calc(-100% - 8px)); }
-}
-
-@keyframes ph-in-below {
-  from { opacity: 0; transform: translate(-50%, 4px); }
-  to   { opacity: 1; transform: translate(-50%, 8px); }
 }
 
 .ph-header { padding: 0 12px; }
@@ -134,27 +135,6 @@
   color: var(--fg2);
   flex-shrink: 0;
 }
-
-.ph-empty {
-  margin: 0;
-  padding: 0 12px;
-  color: var(--fg2);
-  font-size: 11px;
-}
-
-.ph-action {
-  display: block;
-  margin: 6px 12px 4px;
-  padding: 4px 8px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--bg2);
-  color: var(--fg);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-.ph-action:hover { border-color: var(--fg2); }
 
 .ph-note {
   margin: 4px 0 0;

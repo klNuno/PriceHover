@@ -56,3 +56,32 @@ describe('crypto is just another column in the rate table', () => {
     expect(rows.map((r) => r.currency.code)).toEqual(['USD', 'BTC', 'DOGE']);
   });
 });
+
+describe('the bank fee', () => {
+  const fee = { percent: 2.5, base: 'EUR' };
+  const amounts = (from: DetectedPrice, to: string[], charged = fee) =>
+    convertPrice(from, RATES, to, 'exact', charged).map((c) => [c.currency.code, +c.amount.toFixed(4), c.feeIncluded]);
+
+  test('is added to what the user pays, and to nothing else', () => {
+    expect(amounts(price(100, 'USD'), ['EUR', 'JPY'])).toEqual([
+      ['EUR', 92.25, true], ['JPY', 16000, undefined],
+    ]);
+  });
+
+  test('comes off what the user\'s own money buys', () => {
+    expect(amounts(price(92.25, 'EUR'), ['USD'])).toEqual([['USD', 100, true]]);
+  });
+
+  test('covers both ends of a range', () => {
+    const [row] = convertPrice({ ...price(100, 'USD'), amountMax: 200 }, RATES, ['EUR'], 'exact', fee);
+    expect([row.formatted, row.formattedMax]).toEqual(['€92.25', '€184.50']);
+  });
+
+  test('has nothing to do with crypto', () => {
+    expect(amounts(price(1, 'BTC'), ['EUR'])).toEqual([['EUR', 45000, undefined]]);
+  });
+
+  test('changes nothing at zero', () => {
+    expect(amounts(price(100, 'USD'), ['EUR'], { percent: 0, base: 'EUR' })).toEqual([['EUR', 90, undefined]]);
+  });
+});
