@@ -1,7 +1,7 @@
 import { CRYPTO_ASSETS, isCryptoCode } from './crypto';
 import { CURRENCIES, CURRENCY_BY_CODE } from './currencies';
 import { detectPriceFromText, normalizeAmount, scaledAmount } from './detector';
-import { scaleFactor, SYMBOL_BY_TOKEN } from './tokens';
+import { isScaleWord, scaleFactor, SYMBOL_BY_TOKEN } from './tokens';
 import type { DetectedPrice } from './types';
 
 /**
@@ -124,7 +124,7 @@ function readRequest(query: string, crypto?: boolean): Request | null {
       last = 'amount';
       continue;
     }
-    if (last === 'amount' && !out.scale && scaleFactor(piece, 'INR') !== null) {
+    if (last === 'amount' && !out.scale && isScaleWord(piece)) {
       out.scale = piece;
       continue;
     }
@@ -154,7 +154,8 @@ function readRequest(query: string, crypto?: boolean): Request | null {
  * typed the code in a converter.
  */
 function readAmount({ amount, scale }: Request, code: string): DetectedPrice | null {
-  const factor = scale ? scaleFactor(scale, 'INR') : null;
+  const factor = scale ? scaleFactor(scale, code) : null;
+  if (scale && !factor) return null;
   const value = factor ? scaledAmount(amount, code, scale, factor) : normalizeAmount(amount, code);
   return Number.isFinite(value) && value > 0 && value < 1e15 ? { amount: value, currencyCode: code } : null;
 }

@@ -1,7 +1,7 @@
 import { convertPrice } from './convert';
 import { detectAllFromText } from './detector';
 import type { TokenResolver } from './locale';
-import { continuesAfter, INLINE_ATTR, raisedAfter } from './text';
+import { continuesAfter, INLINE_ATTR, numberBefore, raisedAfter } from './text';
 import { bankFee } from './settings';
 import type { Settings } from './settings';
 import type { DetectedPrice, ExchangeRates } from './types';
@@ -144,11 +144,11 @@ export function createInlineAnnotator(deps: InlineDeps): Annotator {
    */
   const collapsed = new Map<HTMLElement, { el: HTMLElement; previous: string | null }>();
   /**
-   * Text a node held when it was last annotated. A node reaches the queue more
-   * than once (a mutation record and a rescan can both name it) and without
-   * this it would collect a second copy of every badge. Unchanged text means
-   * there is nothing left to do; changed text means the old badges are wrong
-   * and have to come off first.
+   * Text a node held when it was last annotated, raised cents included. A node
+   * reaches the queue more than once (a mutation record and a rescan can both
+   * name it) and without this it would collect a second copy of every badge.
+   * Unchanged text means there is nothing left to do; changed text means the
+   * old badges are wrong and have to come off first.
    */
   let seen = new WeakMap<Text, string>();
   let nodeBadges = new WeakMap<Text, HTMLElement[]>();
@@ -267,15 +267,19 @@ export function createInlineAnnotator(deps: InlineDeps): Annotator {
     // The batch counts against the budget too: it is inserted at the end of the
     // slice, and without this a page of prices would overshoot by a whole chunk.
     while (processed < CHUNK && withinBudget() && inserted.size + batch.length < MAX_ANNOTATIONS) {
-      const node = nextText();
-      if (!node) break;
+      const next = nextText();
+      if (!next) break;
       processed++;
-      if (!node.isConnected || isSkipped(node)) continue;
-      if (seen.get(node) === node.data) continue;
-      if (seen.has(node)) removeBadgesFor(node);
-
+      if (!next.isConnected || isSkipped(next)) continue;
+      const node = numberBefore(next) ?? next;
+      if (node !== next && isSkipped(node)) continue;
       const text = node.data;
-      seen.set(node, text);
+      // `$49<sup>99</sup>` is one price whose cents are in the next element.
+      const raised = raisedAfter(node);
+      const read = text + (raised?.text ?? '');
+      if (seen.get(node) === read) continue;
+      if (seen.has(node)) removeBadgesFor(node);
+      seen.set(node, read);
       if (text.length > 400 || !/\d/.test(text) || continuesAfter(node)) continue;
 
       // Only a price with nothing but blanks behind it can be annotated. Any
@@ -287,9 +291,7 @@ export function createInlineAnnotator(deps: InlineDeps): Annotator {
       const last = (whole: string): DetectedPrice | undefined => detectAllFromText(whole, resolve).find(
         (p) => p.currencyCode !== base && p.matchEnd !== undefined && !whole.slice(p.matchEnd).trim(),
       );
-      // `$49<sup>99</sup>` is one price whose cents are in the next element.
-      const raised = raisedAfter(node);
-      const withCents = raised && last(text + raised.text);
+      const withCents = raised && last(read);
       const price = withCents || last(text);
       if (!price) continue;
 
@@ -332,7 +334,7 @@ export function createInlineAnnotator(deps: InlineDeps): Annotator {
   function place(batch: Pending[]): void {
     if (!batch.length) return;
 
-    const hosts = batch.map((b) => b.node.parentElement);
+    const hosts = batch.map((b) => b.after.parentElement);
     const before = hosts.map(textHeight);
     const styles = hosts.map((el) => (el ? getComputedStyle(el) : null));
     const type = batch.map((b, i) =>

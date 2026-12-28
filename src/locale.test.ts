@@ -69,9 +69,9 @@ describe('makeTokenResolver', () => {
     expect(resolve('€', 'EUR')).toBe('EUR');
   });
 
-  test('an unsupported currency leaves the default alone', () => {
-    // Hungary is a market ccTLD and has no dollar of its own.
-    const resolve = makeTokenResolver('arukereso.hu', 'hu');
+  test('a country the tables do not list leaves the default alone', () => {
+    // Jamaica has a dollar of its own and is not among the regions.
+    const resolve = makeTokenResolver('shop.example.com', 'en-JM');
     expect(resolve?.('$', 'USD') ?? 'USD').toBe('USD');
   });
 

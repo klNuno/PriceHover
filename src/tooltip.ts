@@ -157,11 +157,10 @@ function copyViaSelection(text: string, shadow: ShadowRoot): boolean {
   shadow.appendChild(scratch);
 
   const range = snapshotSelection();
-  // For anything focused inside a closed shadow root `document.activeElement`
-  // is the host, and focusing that is a no-op that loses what the page had: a
-  // half-typed search box, an IME composition.
-  const active = document.activeElement as HTMLElement | null;
-  const previous = active && active !== shadow.host ? active : null;
+  // What the page had must not be lost: a half-typed search box, an IME
+  // composition. For a row reached from the keyboard `document.activeElement`
+  // is only the host, which cannot take the focus back.
+  const previous = (shadow.activeElement ?? document.activeElement) as HTMLElement | null;
 
   scratch.focus({ preventScroll: true });
   scratch.setSelectionRange(0, text.length);

@@ -827,15 +827,18 @@ export default defineContentScript({
       }
     }
 
-    function onFocusOut(): void {
-      if (shownBy === 'focus' && !tooltip.copying) dismiss();
+    function onFocusOut(e: FocusEvent): void {
+      if (shownBy !== 'focus' || tooltip.copying) return;
+      // Into the card is where its rows are copied from.
+      if (tooltip.host && e.relatedTarget === tooltip.host) return;
+      dismiss();
     }
 
     /** The page gets the key as well: it may have a dialog of its own to close. */
     function onKeyDown(e: KeyboardEvent): void {
       if (!tooltip.visible) return;
       // A link that is followed inside one page can go without a `focusout`.
-      if (e.key === 'Enter' && shownBy === 'focus') { dismiss(); return; }
+      if (e.key === 'Enter' && shownBy === 'focus' && e.target !== tooltip.host) { dismiss(); return; }
       if (e.key !== 'Escape') return;
       // The hitboxes stay, so the card does not come back under a still pointer.
       hide();

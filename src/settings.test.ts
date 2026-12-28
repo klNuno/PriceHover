@@ -353,6 +353,9 @@ describe('first run', () => {
 
   test('a region with no listed currency is skipped', () => {
     expect(currencyForLanguages(['ko-KP', 'es-ES'])).toBe('EUR');
+  });
+
+  test('the first region wins over the ones behind it', () => {
     expect(currencyForLanguages(['es-AR', 'es-ES'])).toBe('ARS');
   });
 

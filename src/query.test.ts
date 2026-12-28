@@ -128,6 +128,9 @@ describe('the way people type a conversion', () => {
     ['1.5k usd', 1500, 'USD', null],
     ['2m eur', 2_000_000, 'EUR', null],
     ['3 million usd to eur', 3_000_000, 'USD', 'EUR'],
+    ['R$ 5 mil to eur', 5000, 'BRL', 'EUR'],
+    ['5 mil reais', 5000, 'BRL', null],
+    ['5 cr inr', 50_000_000, 'INR', null],
     ["1'299 chf", 1299, 'CHF', null],
     ['1’299.50 chf', 1299.5, 'CHF', null],
     ['1 234,56 eur in usd', 1234.56, 'EUR', 'USD'],
@@ -150,6 +153,12 @@ describe('the way people type a conversion', () => {
       price: { amount: 100, currencyCode: 'EUR' }, targetCode: 'USD',
     });
     expect(parseQuery('5k', 'EUR')).toMatchObject({ price: { amount: 5000, currencyCode: 'EUR' } });
+  });
+
+  test('a scale of another currency is not one here', () => {
+    expect(parseQuery('5 mil', 'BRL').price).toMatchObject({ amount: 5000, currencyCode: 'BRL' });
+    expect(parseQuery('5 mil', 'USD').price).toBeNull();
+    expect(parseQuery('5 cr usd', 'EUR').price).toBeNull();
   });
 
   test('plain words still filter the list', () => {

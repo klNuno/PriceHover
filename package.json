@@ -4,6 +4,7 @@
   "description": "Browser extension that converts prices on hover",
   "license": "GPL-3.0-or-later",
   "private": true,
+  "packageManager": "bun@1.4.4",
   "scripts": {
     "dev": "wxt",
     "build": "wxt build",

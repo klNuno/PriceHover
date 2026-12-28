@@ -722,8 +722,6 @@ function trySemanticDetection(element: Element): DetectedPrice | { currencyCode:
    * itemscope below be searched.
    */
   let annotated = false;
-  /** A `data-price` was left to the text it sits on. */
-  let printed = false;
 
   for (let depth = 0; depth < 6 && el; depth++, el = el.parentElement) {
     if (el.hasAttribute('itemprop')) {
@@ -767,9 +765,8 @@ function trySemanticDetection(element: Element): DetectedPrice | { currencyCode:
     // A card that carries `data-price` and prints its price has said it twice,
     // and the printed one is what the user reads: the attribute can be cents
     // (`data-price="7900"` under $79.00), and it priced the card's title too.
-    if (el.hasAttribute('data-price') && rawAmount === null) {
-      if (printsPrice(el)) printed = true;
-      else rawAmount = digitsOnly(el.getAttribute('data-price') ?? '');
+    if (el.hasAttribute('data-price') && rawAmount === null && !printsPrice(el)) {
+      rawAmount = digitsOnly(el.getAttribute('data-price') ?? '');
     }
     if (el.hasAttribute('data-currency') && currencyCode === null) {
       const value = el.getAttribute('data-currency');
@@ -781,7 +778,7 @@ function trySemanticDetection(element: Element): DetectedPrice | { currencyCode:
 
   // A currency we cannot convert (loyalty points, "CREDITS") is not a price.
   if (currencyCode === null || !CURRENCY_BY_CODE.has(currencyCode)) return null;
-  if (rawAmount === null) return printed ? { currencyCode } : null;
+  if (rawAmount === null) return { currencyCode };
 
   const amount = normalizeAmount(rawAmount, currencyCode);
   if (!Number.isFinite(amount) || amount <= 0) return null;

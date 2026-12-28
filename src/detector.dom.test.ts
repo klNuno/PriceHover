@@ -205,6 +205,16 @@ describe('cents printed raised, without a separator', () => {
   });
 });
 
+describe('data-currency alone', () => {
+  test('says which dollar the printed price is in, and prices nothing itself', () => {
+    const card = '<div data-currency="CAD"><h3 id="title">Desk lamp</h3><b id="price">$79.00</b><i id="euro">79 €</i></div>';
+    const read = (selector: string) => detectPricesFromElement(target(card, selector)).map((p) => [p.amount, p.currencyCode]);
+    expect(read('#price')).toEqual([[79, 'CAD']]);
+    expect(read('#euro')).toEqual([[79, 'EUR']]);
+    expect(read('#title')).toEqual([]);
+  });
+});
+
 describe('data-price on a card that prints its own price', () => {
   const card =
     `<div id="card" data-price="7900" data-currency="USD"><h3 id="title">Desk lamp</h3><b id="price">$79.00</b></div>`;
@@ -233,8 +243,7 @@ describe('inside code', () => {
 
 describe('inline badges', () => {
   test('the extension never reads its own conversion as a price', () => {
-    const el = target(`<td id="p">$49.99<span data-pricehover="1">(€47.00)</span></td>`, '#p') ??
-      target(`<div id="p">$49.99<span data-pricehover="1">(€47.00)</span></div>`, '#p');
+    const el = target(`<div id="p">$49.99<span data-pricehover="1">(€47.00)</span></div>`, '#p');
     const found = detectPricesFromElement(el);
     expect(found.map((p) => p.currencyCode)).toEqual(['USD']);
   });

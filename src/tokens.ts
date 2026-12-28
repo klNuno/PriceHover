@@ -167,9 +167,12 @@ const tokenLetters = lazy(() => new Set(
   [...SYMBOLS, ...CRYPTO_SYMBOLS].map((s) => /^\p{L}[\p{L}.]*/u.exec(s.token)?.[0]).filter(Boolean)
 ));
 
+/** Whether a word is a scale for some currency: `mil` in Brazil, `lac` in India. */
+export const isScaleWord = (word: string): boolean =>
+  scaleFactor(word, 'BRL') !== null || scaleFactor(word, 'INR') !== null;
+
 /** Whether a word printed against a price can be a part of it. */
-export const isPriceWord = (word: string): boolean =>
-  tokenLetters().has(word) || scaleFactor(word, 'BRL') !== null || scaleFactor(word, 'INR') !== null;
+export const isPriceWord = (word: string): boolean => tokenLetters().has(word) || isScaleWord(word);
 
 /** `đ`, `zł`: letters that stand behind an amount as its sign. */
 export const isSuffixToken = (word: string): boolean => SYMBOL_BY_TOKEN.get(word)?.suffix ?? false;
@@ -184,7 +187,7 @@ const QUALIFIERS: [token: RegExp, word: RegExp, code: string | null][] = [
   [/^dollars?$/i, /^(?:austral)/i, 'AUD'],
   [/^dollars?$/i, /^(?:n[ée]o-z)/i, 'NZD'],
   [/^dollars?$/i, /^(?:singapour)/i, 'SGD'],
-  [/^dollars?$/i, /^(?:hongkong|hong-kong|de Hong)/i, 'HKD'],
+  [/^dollars?$/i, /^hong[ \u00A0-]?kong/i, 'HKD'],
   [/^dollars?$/i, /^(?:ta[iï]wan)/i, 'TWD'],
   [/^francs$/, /^F?CFA\b/, 'XOF'],
   [/^francs$/, /^(?:CFP|pacifique)\b/, 'XPF'],
@@ -200,7 +203,7 @@ const QUALIFIERS: [token: RegExp, word: RegExp, code: string | null][] = [
 
 /** What the text behind a token makes of it, or `undefined` when it adds nothing. */
 export function qualifiedCode(token: string, behind: string): { code: string | null; length: number } | undefined {
-  const word = /^[ \u00A0]([\p{L}.-]+(?: Hong-?[Kk]ong)?)/u.exec(behind);
+  const word = /^[ \u00A0](?:de[ \u00A0])?(hong[ \u00A0-]?kong|[\p{L}.-]+)/iu.exec(behind);
   if (!word) return undefined;
   const found = QUALIFIERS.find(([name, qualifier]) => name.test(token) && qualifier.test(word[1]));
   return found && { code: found[2], length: word[0].length };

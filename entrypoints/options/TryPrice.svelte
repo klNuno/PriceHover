@@ -3,7 +3,6 @@
   import { convertPrice } from '../../src/convert';
   import { formatCurrencyAmount } from '../../src/formatter';
   import { t } from '../../src/i18n';
-  import { MESSAGE, send } from '../../src/messages';
   import { parseRates } from '../../src/rates';
   import { bankFee, displayCurrencies } from '../../src/settings';
   import type { Settings } from '../../src/settings';
@@ -15,7 +14,12 @@
    * A price to try the tooltip on. Content scripts do not run in extension
    * pages, so the first thing a new user hovers would otherwise do nothing.
    */
-  let { settings, ratesTimestamp }: { settings: Settings; ratesTimestamp: number } = $props();
+  let { settings, ratesTimestamp, refresh }: {
+    settings: Settings;
+    ratesTimestamp: number;
+    /** The page's own, which says so when the rates cannot be had. */
+    refresh: () => Promise<void>;
+  } = $props();
 
   const AMOUNT = 49.99;
   const code = $derived(settings.baseCurrency === 'USD' ? 'EUR' : 'USD');
@@ -41,7 +45,7 @@
   async function open(): Promise<void> {
     if (tooltip.copying) return;
     if (!rates) {
-      await send(MESSAGE.REFRESH_RATES);
+      await refresh();
       rates = await readRates();
       if (!rates || !button.matches(':hover, :focus-visible')) return;
     }

@@ -91,25 +91,44 @@ function isRaised(node: Text, previous: Text): boolean {
   return size > 0 && reference > 0 && size <= reference * RAISED_RATIO;
 }
 
+/** The page's own node behind a text, or behind the element that holds it. */
+function nodeBehind(text: Text): ChildNode | null {
+  for (const from of [text, text.parentElement]) {
+    let next = from?.nextSibling;
+    while (next instanceof Element && next.hasAttribute(INLINE_ATTR)) next = next.nextSibling;
+    if (next) return next;
+  }
+  return null;
+}
+
 /**
  * The cents printed in the element right behind a number, with the mark that
  * tells them from the rest of it. For a reader that takes one node at a time.
  */
-export function raisedAfter(node: Text): { element: Element; text: string } | null {
+export function raisedAfter(node: Text): { element: Element; cents: Text; text: string } | null {
   if (!/\d\s*$/.test(node.data)) return null;
-  const element = node.nextSibling ?? node.parentElement?.nextSibling;
+  const element = nodeBehind(node);
   if (element?.nodeType !== Node.ELEMENT_NODE) return null;
   const cents = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode() as Text | null;
   // All of the element, or the badge would go behind text that is not the price.
   if (!cents || cents.data.trim() !== element.textContent?.trim()) return null;
   if (!/^\s*\d{2}\s*$/.test(cents.data) || !isRaised(cents, node)) return null;
-  return { element: element as Element, text: RAISED + cents.data.trim() };
+  return { element: element as Element, cents, text: RAISED + cents.data.trim() };
+}
+
+/** The number these raised cents belong to: a change to them alone changes its price. */
+export function numberBefore(cents: Text): Text | null {
+  if (!/^\s*\d{2}\s*$/.test(cents.data)) return null;
+  const walker = document.createTreeWalker(cents.getRootNode(), NodeFilter.SHOW_TEXT);
+  walker.currentNode = cents;
+  let before = walker.previousNode() as Text | null;
+  while (before?.parentElement?.hasAttribute(INLINE_ATTR)) before = walker.previousNode() as Text | null;
+  return before && raisedAfter(before)?.cents === cents ? before : null;
 }
 
 /** `<b>$49</b><i>.99</i>`: the number goes on in the next element. */
 export function continuesAfter(node: Text): boolean {
-  const next = node.nextSibling ?? node.parentElement?.nextSibling;
-  return /\d$/.test(node.data) && /^[.,]\d{1,2}(?!\d)/.test(next?.textContent ?? '');
+  return /\d$/.test(node.data) && /^[.,]\d{1,2}(?!\d)/.test(nodeBehind(node)?.textContent ?? '');
 }
 
 /** Stands between two texts that touch in the page's source and not on screen. */
