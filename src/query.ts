@@ -114,7 +114,7 @@ interface Request {
 /** Reads the query as an amount and one or two currencies, or gives up on it. */
 function readRequest(query: string, crypto?: boolean): Request | null {
   const out: Request = { amount: '', scale: '', codes: [], fromBase: false };
-  let last: 'amount' | 'word' | 'connector' | null = null;
+  let last: 'amount' | 'scale' | 'word' | 'connector' | null = null;
 
   for (const piece of query.replace(ARROWS, ' = ').match(PIECE) ?? []) {
     if (/^\d/.test(piece)) {
@@ -126,6 +126,7 @@ function readRequest(query: string, crypto?: boolean): Request | null {
     }
     if (last === 'amount' && !out.scale && isScaleWord(piece)) {
       out.scale = piece;
+      last = 'scale';
       continue;
     }
     if (CONNECTORS.has(piece.toLowerCase())) {

@@ -152,6 +152,8 @@ export function createInlineAnnotator(deps: InlineDeps): Annotator {
    */
   let seen = new WeakMap<Text, string>();
   let nodeBadges = new WeakMap<Text, HTMLElement[]>();
+  /** Raised cents, and their element, to the number they were read with: they can go without it. */
+  const numberOf = new WeakMap<Node, Text>();
   const badgePrices = new WeakMap<Element, DetectedPrice>();
   /**
    * Text nodes to examine, mixed with roots still to be expanded. A root is
@@ -182,11 +184,13 @@ export function createInlineAnnotator(deps: InlineDeps): Annotator {
       // `replace` style that badge is the only thing on screen saying what the
       // price is, so the element it hid has to be given its text back.
       for (const node of record.removedNodes) {
+        requeueNumber(node);
         if (node.nodeType !== Node.ELEMENT_NODE) continue;
         const badge = node as HTMLElement;
         if (collapsed.has(badge)) restoreCollapsed(badge);
       }
       if (record.type === 'characterData' && record.target.nodeType === Node.TEXT_NODE) {
+        requeueNumber(record.target);
         enqueue(record.target);
       }
     }
@@ -198,6 +202,11 @@ export function createInlineAnnotator(deps: InlineDeps): Annotator {
     if (root.nodeType !== Node.TEXT_NODE && root.nodeType !== Node.ELEMENT_NODE) return;
     if (queue.length - cursor >= MAX_QUEUE) return;
     queue.push(root);
+  }
+
+  function requeueNumber(cents: Node): void {
+    const number = numberOf.get(cents);
+    if (number) enqueue(number);
   }
 
   function resetQueue(): void {
@@ -277,6 +286,7 @@ export function createInlineAnnotator(deps: InlineDeps): Annotator {
       // `$49<sup>99</sup>` is one price whose cents are in the next element.
       const raised = raisedAfter(node);
       const read = text + (raised?.text ?? '');
+      if (raised) { numberOf.set(raised.element, node); numberOf.set(raised.cents, node); }
       if (seen.get(node) === read) continue;
       if (seen.has(node)) removeBadgesFor(node);
       seen.set(node, read);

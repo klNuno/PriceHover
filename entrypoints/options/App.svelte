@@ -481,7 +481,7 @@
       <div>
         <strong>{t('welcomeTitle')}</strong>
         <p>{t('welcomeBody')}</p>
-        <TryPrice {settings} {ratesTimestamp} {refresh} />
+        <TryPrice {settings} {ratesTimestamp} />
       </div>
       <button class="primary" type="button" onclick={dismissWelcome}>{t('welcomeDismiss')}</button>
     </div>

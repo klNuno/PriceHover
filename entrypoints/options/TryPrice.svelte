@@ -3,6 +3,7 @@
   import { convertPrice } from '../../src/convert';
   import { formatCurrencyAmount } from '../../src/formatter';
   import { t } from '../../src/i18n';
+  import { MESSAGE, send } from '../../src/messages';
   import { parseRates } from '../../src/rates';
   import { bankFee, displayCurrencies } from '../../src/settings';
   import type { Settings } from '../../src/settings';
@@ -14,12 +15,7 @@
    * A price to try the tooltip on. Content scripts do not run in extension
    * pages, so the first thing a new user hovers would otherwise do nothing.
    */
-  let { settings, ratesTimestamp, refresh }: {
-    settings: Settings;
-    ratesTimestamp: number;
-    /** The page's own, which says so when the rates cannot be had. */
-    refresh: () => Promise<void>;
-  } = $props();
+  let { settings, ratesTimestamp }: { settings: Settings; ratesTimestamp: number } = $props();
 
   const AMOUNT = 49.99;
   const code = $derived(settings.baseCurrency === 'USD' ? 'EUR' : 'USD');
@@ -27,6 +23,8 @@
 
   let button: HTMLButtonElement;
   let rates = $state<ExchangeRates | null>(null);
+  /** Said here: the page's own error line is far below the first screen. */
+  let failed = $state(false);
   const tooltip = createTooltip();
   onDestroy(() => tooltip.destroy());
 
@@ -45,8 +43,9 @@
   async function open(): Promise<void> {
     if (tooltip.copying) return;
     if (!rates) {
-      await refresh();
+      await send(MESSAGE.REFRESH_RATES);
       rates = await readRates();
+      failed = !rates;
       if (!rates || !button.matches(':hover, :focus-visible')) return;
     }
     const source = { amount: AMOUNT, currencyCode: code };
@@ -82,6 +81,7 @@
     onmouseenter={open} onfocus={open} onclick={open}
     onblur={() => { if (!tooltip.copying) tooltip.hide(); }}
   >{label}</button>
+  {#if failed && !rates}<span class="failed" role="alert">{t('refreshFailed')}</span>{/if}
 </p>
 
 <style>
@@ -92,4 +92,5 @@
     border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 5px 12px; cursor: default;
   }
   button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .failed { font-size: 12.5px; color: var(--danger); }
 </style>

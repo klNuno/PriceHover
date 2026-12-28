@@ -161,6 +161,11 @@ describe('the way people type a conversion', () => {
     expect(parseQuery('5 cr usd', 'EUR').price).toBeNull();
   });
 
+  test('a second number behind a scale is not more of the first', () => {
+    expect(parseQuery('5 million 20', 'EUR').price?.amount).not.toBe(520_000_000);
+    expect(parseQuery('5 million 20 usd', 'EUR').price?.amount).not.toBe(520_000_000);
+  });
+
   test('plain words still filter the list', () => {
     for (const text of ['in', 'indian', 'new zealand', 'to']) {
       expect(parseQuery(text, 'EUR')).toEqual({ price: null, targetCode: null, filter: text });

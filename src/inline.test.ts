@@ -287,6 +287,17 @@ describe('a price whose cents are in another element', () => {
     expect(badges()).toEqual(['(€44.55)']);
   });
 
+  test.each<[string, string, (sup: HTMLElement) => void]>([
+    ['removed', '(€44.10)', (sup) => sup.remove()],
+    ['emptied', '(€44.10)', (sup) => { sup.textContent = ''; }],
+    ['cut to a footnote mark', '(€44.10)', (sup) => { (sup.firstChild as Text).data = '1'; }],
+  ])('cents %s no longer count', async (_, badge, change) => {
+    expect(await run('<p>$49<sup>99</sup></p>')).toEqual(['(€44.99)']);
+    change(document.querySelector('sup')!);
+    await flush([badge]);
+    expect(badges()).toEqual([badge]);
+  });
+
   test('cents that arrive after the badge are read', async () => {
     expect(await run('<p>$49</p>')).toEqual(['(€44.10)']);
     const sup = document.createElement('sup');
