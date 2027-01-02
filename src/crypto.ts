@@ -43,6 +43,7 @@ export const CRYPTO_ASSETS: CryptoAsset[] = [
   { code: 'LTC', id: 'litecoin', name: 'Litecoin', symbol: 'Ł', flag: 'Ł', decimals: 4 },
   { code: 'BCH', id: 'bitcoin-cash', name: 'Bitcoin Cash', symbol: 'BCH', flag: '◈', decimals: 4 },
   { code: 'XLM', id: 'stellar', name: 'Stellar', symbol: 'XLM', flag: '◈', decimals: 2 },
+  { code: 'XNO', id: 'nano', name: 'Nano', symbol: 'XNO', flag: '◈', decimals: 2 },
   { code: 'SHIB', id: 'shiba-inu', name: 'Shiba Inu', symbol: 'SHIB', flag: '◈', decimals: 0 },
   { code: 'UNI', id: 'uniswap', name: 'Uniswap', symbol: 'UNI', flag: '◈', decimals: 4 },
   { code: 'ATOM', id: 'cosmos', name: 'Cosmos', symbol: 'ATOM', flag: '◈', decimals: 4 },

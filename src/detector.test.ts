@@ -314,6 +314,8 @@ describe('crypto detection, once enabled', () => {
     ['500 USDC', 500, 'USDC'],
     ['1,000 USDT', 1000, 'USDT'],
     ['BCH 1,299.50', 1299.5, 'BCH'],
+    ['12.5 XNO', 12.5, 'XNO'],
+    ['XNO 0.75', 0.75, 'XNO'],
     // Eight decimals is a whole satoshi, and the point of a separate shape.
     ['0.00048 BTC', 0.00048, 'BTC'],
     ['0.00000001 BTC', 0.00000001, 'BTC'],
@@ -329,6 +331,7 @@ describe('crypto detection, once enabled', () => {
     'ETH 8092 Zurich',   // a postal code
     'BTC 10000',         // a headline number, not an amount
     'XRP 2024',          // a year
+    'XNO 2027',          // a year too
     'ETH2 staking',      // a code glued to digits is never a price
     '0.123456789 BTC',   // past eight decimals, nothing rather than a truncation
     'SOL 30',            // the Peruvian sol, which this extension already converts

@@ -33,7 +33,7 @@
     "message": "ビットコインなどの暗号資産"
   },
   "cryptoEnabledHelp": {
-    "message": "24種類の暗号資産を追加。レートは api.coingecko.com から、有効な間だけ毎時取得します。"
+    "message": "25種類の暗号資産を追加。レートは api.coingecko.com から、有効な間だけ毎時取得します。"
   },
   "cryptoDenied": {
     "message": "api.coingecko.com へのアクセスがない場合、暗号資産は無効のままです。"

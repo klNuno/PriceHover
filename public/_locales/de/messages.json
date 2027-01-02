@@ -33,7 +33,7 @@
     "message": "Bitcoin und andere Kryptos"
   },
   "cryptoEnabledHelp": {
-    "message": "Fügt 24 Kryptowerte hinzu. Kurse von api.coingecko.com, stündlich nur bei aktivierter Option."
+    "message": "Fügt 25 Kryptowerte hinzu. Kurse von api.coingecko.com, stündlich nur bei aktivierter Option."
   },
   "cryptoDenied": {
     "message": "Krypto bleibt ohne Zugriff auf api.coingecko.com deaktiviert."

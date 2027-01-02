@@ -33,7 +33,7 @@
     "message": "Bitcoin and other crypto"
   },
   "cryptoEnabledHelp": {
-    "message": "Adds 24 assets. Rates from api.coingecko.com, contacted hourly only while this is on."
+    "message": "Adds 25 assets. Rates from api.coingecko.com, contacted hourly only while this is on."
   },
   "cryptoDenied": {
     "message": "Crypto stays off without access to api.coingecko.com."

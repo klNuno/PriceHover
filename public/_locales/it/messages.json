@@ -33,7 +33,7 @@
     "message": "Bitcoin e altre cripto"
   },
   "cryptoEnabledHelp": {
-    "message": "Aggiunge 24 cripto. Tassi da api.coingecko.com, contattato ogni ora solo se attivo."
+    "message": "Aggiunge 25 cripto. Tassi da api.coingecko.com, contattato ogni ora solo se attivo."
   },
   "cryptoDenied": {
     "message": "Le cripto restano disattivate senza accesso a api.coingecko.com."
