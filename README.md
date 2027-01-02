@@ -51,7 +51,7 @@ request a day for the rates.
 - **Your bank's fee, if you want it.** Enter what your card adds to a foreign payment, and the amounts in your own currency count it.
 - **Rounding.** `≈€1,235` where `€1,234.56` would pretend to a precision a conversion does not have.
 - **Sub-cent prices stay prices.** A yen is `€0.0061`, not `€0.01`, and never `€0`. Per-unit and prorated prices (`$0.0075`) are read too.
-- **Crypto, if you want it.** 24 assets including BTC, ETH, XMR, USDT, USDC and DOGE. Off by default, one extra host, granted by you and given back when you switch it off.
+- **Crypto, if you want it.** 25 assets including BTC, ETH, XMR, USDT, USDC and DOGE. Off by default, one extra host, granted by you and given back when you switch it off.
 - **152 currencies, eight languages.** Flags are bundled, nothing is fetched from a third party.
 
 ## What it reads
@@ -129,9 +129,9 @@ Off by default. One switch in the settings turns it on, your browser asks for
 `api.coingecko.com`, and from then on:
 
 - **Crypto prices on a page convert like any other.** `0.0042 BTC`, `₿0.05`,
-  `Ξ0.085`, `250 USDT`, and the tickers XMR, USDC, DOGE, XRP, LTC and BCH.
+  `Ξ0.085`, `250 USDT`, and the tickers XMR, USDC, DOGE, XRP, LTC, BCH and XNO.
   `ETH 8092` stays a Zurich postal code and `BTC 10000` a headline.
-- **Any of the 24 assets can sit in your list**, so a price in dollars also
+- **Any of the 25 assets can sit in your list**, so a price in dollars also
   reads in bitcoin or ether.
 - **The popup takes them too**: `0.5 btc`, `100 eur eth`.
 - **Rates have their own clock**, refreshed hourly while the switch is on, with

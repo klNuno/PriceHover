@@ -150,7 +150,7 @@ export const CJK_SYMBOLS: { token: string; code: string; not?: string }[] = [
  */
 export const CRYPTO_SYMBOLS: SymbolSpec[] = [
   both('₿', 'BTC'), both('Ξ', 'ETH'),
-  ...['BTC', 'ETH', 'XMR', 'USDT', 'USDC', 'DOGE', 'XRP', 'LTC', 'BCH']
+  ...['BTC', 'ETH', 'XMR', 'USDT', 'USDC', 'DOGE', 'XRP', 'LTC', 'BCH', 'XNO']
     .map((code) => both(code, code)),
 ];
 
